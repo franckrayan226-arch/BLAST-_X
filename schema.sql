@@ -1,0 +1,13 @@
+CREATE TABLE IF NOT EXISTS users(name text PRIMARY KEY,salt text NOT NULL,hash bytea NOT NULL,balance bigint DEFAULT 50000 CHECK(balance>=0),cycle integer DEFAULT 0,wire integer DEFAULT -1,stake integer DEFAULT 0,pay integer DEFAULT -1);
+CREATE UNIQUE INDEX IF NOT EXISTS nickname ON users(lower(name));
+CREATE TABLE IF NOT EXISTS sessions(token text PRIMARY KEY,name text REFERENCES users,expiry bigint);
+CREATE TABLE IF NOT EXISTS rounds(name text REFERENCES users,cycle integer,wire integer CHECK(wire between 0 and 4),stake integer CHECK(stake between 500 and 50000 AND stake%500=0),pay integer,balance bigint,PRIMARY KEY(name,cycle));
+CREATE TABLE IF NOT EXISTS invites(name text PRIMARY KEY REFERENCES users,inviter text REFERENCES users);
+CREATE TABLE IF NOT EXISTS pauses(name text PRIMARY KEY REFERENCES users,until bigint);
+CREATE TABLE IF NOT EXISTS portraits(name text PRIMARY KEY REFERENCES users,face integer);
+CREATE TABLE IF NOT EXISTS leaderboard_members(name text PRIMARY KEY REFERENCES users);
+CREATE TABLE IF NOT EXISTS recovery(name text PRIMARY KEY REFERENCES users,hash text);
+CREATE TABLE IF NOT EXISTS requests(id serial PRIMARY KEY,name text REFERENCES users,ref text,kind text,amount integer,provider text,created bigint,status text DEFAULT 'Validée',reviewed bigint,UNIQUE(name,ref));
+CREATE TABLE IF NOT EXISTS inbox(id serial PRIMARY KEY,name text REFERENCES users,stamp bigint,body text);
+CREATE TABLE IF NOT EXISTS audit(id serial PRIMARY KEY,stamp bigint,actor text,event text,subject text,detail text);
+CREATE TABLE IF NOT EXISTS blocks(name text PRIMARY KEY REFERENCES users);

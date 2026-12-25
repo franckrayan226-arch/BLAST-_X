@@ -1,0 +1,11 @@
+.key
+.origin
+.env*
+private-pg/
+node_modules/
+*.log
+*.sqlite*
+.vercel/
+*.pem
+*.key
+*.sqlite*

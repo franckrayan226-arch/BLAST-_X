@@ -1,0 +1,21 @@
+{
+  "name": "beta",
+  "version": "1.0.0",
+  "description": "",
+  "main": "server.cjs",
+  "scripts": {
+    "start": "node server.cjs",
+    "test": "node verify.cjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "cloudflared": "^0.9.0",
+    "pg": "^8.23.1",
+    "qrcode": "^1.5.4"
+  },
+  "private": true
+}

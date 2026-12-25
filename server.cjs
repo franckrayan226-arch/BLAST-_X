@@ -1,0 +1,235 @@
+const fs=require('fs'),crypto=require('crypto'),http=require('http'),path=require('path'),derive=require('util').promisify(crypto.scrypt)
+const port=Number(process.env.PORT||4386), host='127.0.0.1:'+port
+const hosted=!!process.env.VERCEL
+const secret=process.env.TEST_KEY||crypto.randomBytes(24).toString('hex')
+if(secret.length<32)throw Error('TEST_KEY')
+const origin=()=>process.env.PUBLIC_ORIGIN||(fs.existsSync('.origin')?fs.readFileSync('.origin','utf8').trim():'http://'+host)
+const secure=()=>origin().startsWith('https:')?'; Secure':''
+async function main(){
+const url=process.env.DATABASE_URL
+if(hosted&&(!url||!process.env.TEST_KEY||!/^https:\/\/[^/]+$/.test(process.env.PUBLIC_ORIGIN||'')))throw Error('Configuration privée manquante')
+const pool=url?new(require('pg').Pool)({connectionString:url,max:4}):new(require('@electric-sql/pglite').PGlite)('./private-pg')
+const schema=fs.readFileSync(path.join(__dirname,'schema.sql'),'utf8')
+if(!url)await pool.exec(schema);else if(!hosted)await pool.query(schema)
+async function transaction(fn){
+ if(!url)return pool.transaction(fn)
+ const client=await pool.connect()
+ try{await client.query('BEGIN');const r=await fn(client);await client.query('COMMIT');return r}
+ catch(e){await client.query('ROLLBACK');throw e}finally{client.release()}
+}
+function services(client){
+async function query(sql,...values){
+ const r=await client.query(sql,values)
+ for(const row of r.rows)for(const f of r.fields||[])if([20,1700].includes(f.dataTypeID)&&row[f.name]!=null)row[f.name]=Number(row[f.name])
+ return r.rows
+}
+const one=async(...args)=>(await query(...args))[0]
+const audit=(a,b,c='',d='')=>query('INSERT INTO audit(stamp,actor,event,subject,detail) VALUES($1,$2,$3,$4,$5)',Date.now(),a,b,c,d)
+async function transfer(n,b){
+ if(!['Dépôt','Retrait'].includes(b.kind)||!['SaaS Pay','Lomopay'].includes(b.provider)||!Number.isInteger(b.amount)||b.amount<1||b.amount>1e7||!/^[-a-z0-9]{36}$/.test(b.ref))return {error:'Paramètres invalides'}
+ const u=await state(n)
+ const prev=await one('SELECT * FROM requests WHERE name=$1 AND ref=$2',n,b.ref)
+ if(prev)return prev.amount===b.amount&&prev.kind===b.kind&&prev.provider===b.provider?{id:prev.id}:{error:'Référence utilisée'}
+ if(b.kind==='Retrait'&&(u.balance<b.amount||u.wire>=0&&u.pay<0))return {error:'Partie en cours ou solde insuffisant'}
+ const now=Date.now()
+ const r=await one('INSERT INTO requests(name,ref,kind,amount,provider,created,reviewed) VALUES($1,$2,$3,$4,$5,$6,$6) RETURNING id',n,b.ref,b.kind,b.amount,b.provider,now)
+ await query('UPDATE users SET balance=balance+$1 WHERE name=$2',b.kind==='Dépôt'?b.amount:-b.amount,n)
+ await query('INSERT INTO inbox(name,stamp,body) VALUES($1,$2,$3)',n,now,b.kind+' de test · '+b.amount+' crédits')
+ return r
+}
+async function standings(name) {
+ const joined=!!(await one('SELECT 1 FROM leaderboard_members WHERE name=$1',name))
+ async function leaders(op){
+  const rows=(await query(`WITH results AS (
+    SELECT r.name, ${op}(r.pay-r.stake) AS gain FROM rounds r JOIN leaderboard_members m ON m.name=r.name
+    GROUP BY r.name
+  ), placed AS (SELECT name,gain,RANK() OVER(ORDER BY gain DESC) AS place,ROW_NUMBER() OVER(ORDER BY gain DESC,name ) AS seq FROM results)
+  SELECT p.name,p.gain,p.place,coalesce(f.face,0) AS face FROM placed p LEFT JOIN portraits f ON f.name=p.name
+  WHERE (p.seq<=50 AND p.gain>0) OR p.name=$1 ORDER BY seq`,name))
+  return {list:rows.filter(r=>r.gain>0).slice(0,50),mine:rows.find(r=>r.name===name)?.place||null}
+ }
+ const net=await leaders('SUM'),best=await leaders('MAX')
+ return {joined,net:net.list,best:best.list,ranks:{net:net.mine,best:best.mine}}
+}
+const {payout}=require('./engine.cjs')
+const newSalt=()=>'v2:'+rand()
+const key=(pw,salt)=>derive(pw,salt,64,salt.startsWith('v2:')?{N:32768,r:8,p:3,maxmem:67108864}:{})
+const resetError={error:'Pseudo ou code de secours incorrect.'}
+const paused=async name=>(await one('SELECT until FROM pauses WHERE name=$1',name))?.until||0
+const rand=()=>crypto.randomBytes(32).toString('hex'), digest=s=>crypto.createHash('sha256').update(s).digest('hex')
+const read=async name=>(await one('SELECT name,balance,cycle,wire,stake,pay FROM users WHERE lower(name)=lower($1) FOR UPDATE',name))
+async function state(name,body){
+let u=await read(name),now=Date.now(),cycle=Math.floor(now/24000),t=now%24000
+if(u.wire>=0&&u.pay<0&&now>=u.cycle*24000+20000){
+u.pay=payout(u.stake,crypto.randomInt(10))
+u.balance+=u.pay-u.stake
+await audit('Moteur','Partie réglée',u.name,'Cycle '+u.cycle+' · Mise '+u.stake+' · Versé '+u.pay)
+;(await query('INSERT INTO rounds VALUES($1,$2,$3,$4,$5,$6)',u.name,u.cycle,u.wire,u.stake,u.pay,u.balance))
+}
+if(u.cycle!==cycle)Object.assign(u,{cycle,wire:-1,stake:0,pay:-1})
+let error=''
+if(body){
+let {wire,stake}=body
+if(await paused(name)>now)error='Pause en cours'
+else if(body.cycle!==cycle||t>=15000)error='Sélection terminée'
+else if(!Number.isInteger(wire)||wire< -1||wire>4||!Number.isInteger(stake)||stake<500||stake>50000||stake%500||stake>u.balance)error='Mise non disponible'
+else Object.assign(u,{wire,stake})
+}
+;(await query('UPDATE users SET balance=$1,cycle=$2,wire=$3,stake=$4,pay=$5 WHERE name=$6',u.balance,u.cycle,u.wire,u.stake,u.pay,u.name))
+return {...u,noticeId:(await one('SELECT max(id) id FROM inbox WHERE name=$1',name)).id||0,now,error,until:await paused(name)}
+}
+return {state,async handle(req,res,send){
+const go=url=>{res.writeHead(303,{Location:url});res.end()}
+res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
+
+let route=req.url.split('?')[0],token=digest((req.headers.cookie||'').match(/(?:^|; *)bx4=([a-f0-9]{64})/)?.[1]||'')
+let user=(await one('SELECT name FROM sessions WHERE token=$1 AND expiry>$2',token,Date.now()))
+if(user&&await one('select 1 from blocks where name=$1',user.name))return send({},403)
+let body
+if(req.method==='POST'){
+if(req.headers.origin!==origin()||req.headers['content-type']!=='application/json')return send({},403)
+let raw='';req.setEncoding('utf8');for await(let chunk of req){raw+=chunk;if(raw.length>2048)return send({},413)}
+body=JSON.parse(raw)
+if(route==='/subscribe')return send({},403)
+if(route==='/request'&&user&&body)return send(await transfer(user.name,body))
+if(['/login','/register','/recover','/backup'].includes(route)){
+if(++count>30)return send({error:'Réessaie dans une minute.'},429)
+let {name,pw}=body||{}
+if(route==='/backup'){
+ if(!user)return send({},401)
+ name=user.name
+}
+if(route==='/recover'){
+ const code=String(body.code||'').trim().toLowerCase().replace(/[- ]/g,'')
+ if(typeof name!=='string'||typeof pw!=='string'||pw.length<10||pw.length>128||!/^[0-9a-f]{32}$/.test(code))return send(resetError,400)
+ const hash=digest(code)
+ if(!(await one('SELECT 1 FROM recovery WHERE name=$1 AND hash=$2',name,hash)))return send(resetError,400)
+ const salt=newSalt(),next=await key(pw,salt)
+ 
+ try{
+  if(!(await query('DELETE FROM recovery WHERE name=$1 AND hash=$2 RETURNING name',name,hash)).length){return send(resetError,400)}
+;(await query('UPDATE users SET salt=$1,hash=$2 WHERE name=$3',salt,next,name))
+;(await query('DELETE FROM sessions WHERE name=$1 ',name))
+  await audit('Compte','Mot de passe réinitialisé',name)
+  
+ }catch(e){throw e}
+ return send({ok:true})
+}
+if(typeof name!=='string'||!/^[A-Za-z0-9_]{3,16}$/.test(name)||typeof pw!=='string'||pw.length<10||pw.length>128)return send({error:'Vérifie le pseudo et le mot de passe.'},400)
+let row=(await one('SELECT name,salt,hash FROM users WHERE lower(name)=lower($1) FOR UPDATE',name)),salt=row?.salt||newSalt(),hash=await key(pw,salt)
+if(row)name=row.name
+if(row&&(await one('SELECT salt FROM users WHERE name=$1',name))?.salt!==salt)return send({error:'Réessaie.'},409)
+if(route==='/register'){
+let code=body.ref
+if(code&&(typeof code!=='string'||!await read(code)))return send({error:'Code de parrainage inconnu.'},400)
+if(!(await query('INSERT INTO users(name,salt,hash) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING name',name,salt,hash)).length)return send({error:'Pseudo déjà utilisé.'},409)
+if(code)code=(await read(code)).name
+if(code)(await query('INSERT INTO invites VALUES($1,$2)',name,code))
+}else if(!row||!crypto.timingSafeEqual(hash,row.hash))return send({error:'Identifiants incorrects.'},401)
+if(await one('select 1 from blocks where name=$1',name))return send({error:'Compte suspendu.'},403)
+if(route==='/backup'){
+ if(!(await one('SELECT 1 FROM sessions WHERE token=$1 AND expiry>$2',token,Date.now())))return send({},401)
+ const code=crypto.randomBytes(16).toString('hex')
+;(await query('INSERT INTO recovery VALUES($1,$2) ON CONFLICT(name) DO UPDATE SET hash=excluded.hash',name,digest(code)))
+ await audit('Compte','Code de secours renouvelé',name)
+ return send({code:code.match(/.{4}/g).join('-')})
+}
+if(route==='/login'&&!salt.startsWith('v2:')){
+ const upgraded=newSalt(),v=await key(pw,upgraded)
+ if(!(await query('UPDATE users SET salt=$1,hash=$2 WHERE name=$3 AND salt=$4 RETURNING name',upgraded,v,name,salt)).length)return send({error:'Réessaie.'},409)
+}
+if(await one('select 1 from blocks where name=$1',name))return send({error:'Compte suspendu.'},403)
+await audit('Joueur · '+(row?.name||name),route==='/register'?'Inscription':'Connexion joueur')
+const fresh=rand()
+;(await query('DELETE FROM sessions WHERE token=$1 OR expiry<=$2',token,Date.now()))
+;(await query('INSERT INTO sessions VALUES($1,$2,$3)',digest(fresh),row?.name||name,Date.now()+86400000))
+res.setHeader('Set-Cookie','bx4='+fresh+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400'+secure());return send({ok:true})
+}
+if(route==='/logout'){(await query('DELETE FROM sessions WHERE token=$1',token));res.setHeader('Set-Cookie','bx4=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict'+secure());return send({})}
+if(route==='/pause'&&user){
+const hours=Number(body?.hours)
+if(![1,24,168].includes(hours))return send({},400)
+if(await paused(user.name)>Date.now())return send({error:'Une pause est déjà active.'},409)
+let current=await state(user.name)
+if(current.wire>=0&&current.pay<0)return send({error:'Termine la partie ou annule ton choix avant de prendre une pause.'},409)
+let until=Date.now()+hours*3600000
+;(await query('INSERT INTO pauses VALUES($1,$2) ON CONFLICT(name) DO UPDATE SET until=excluded.until',user.name,until));return send({until})
+}
+if(route==='/portrait'&&user){
+ if(!Number.isInteger(body?.face)||body.face<0||body.face>=9)return send({},400)
+;(await query('INSERT INTO portraits VALUES($1,$2) ON CONFLICT(name) DO UPDATE SET face=excluded.face',user.name,body.face))
+ return send({ok:true})
+}
+if(route==='/ranking'&&user){
+ if(typeof body?.joined!=='boolean')return send({},400)
+ await query(body.joined?'INSERT INTO leaderboard_members(name) VALUES($1) ON CONFLICT DO NOTHING':'DELETE FROM leaderboard_members WHERE name=$1',user.name)
+ return send(await standings(user.name))
+}
+if(route!=='/choice'||!body)return send({},400)
+}else if(req.method!=='GET')return send({},405)
+if(route==='/favicon.ico'){res.writeHead(204);return res.end()}
+if(route.startsWith('/u/')){
+let p=await read(route.slice(3));if(!p)return send({},404)
+res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(`<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Profil public · BLAST X</title><link rel="stylesheet" href="/screens.css"><body style="text-align:center;margin:0;background:radial-gradient(ellipse at 18% 5%,#223956,#080c14 68%);min-height:100vh;color:#f4f7ff;font:16px Arial,sans-serif;padding:14vh 5%"><div style="background:linear-gradient(135deg,#ffffff20,#18233888);box-shadow:inset 0 1px 1px #ffffff66,inset 0 0 0 1px #ffffff22;border-radius:28px;padding:32px 14px;max-width:360px;margin:auto"><img src="/logo.png" width="134" style="background:#171719;padding:10px 16px;border-radius:12px"><div style="margin:30px auto 15px;background:linear-gradient(135deg,#ffa16c,#61250d);width:86px;border-radius:50%;font:800 28px/86px DM,Arial">${p.name.slice(0,2).toUpperCase()}</div>Profil public<h1 style="word-break:break-all;font-size:24px">${p.name}</h1><a href="/" style="display:inline-block;padding:16px 22px;background:#ff8f50;color:#161313;text-decoration:none;border-radius:13px">Ouvrir BLAST X</a></div>` )
+}
+if(route==='/')route=user?'/game':'/access'
+let publicFiles={'/access':'access.html','/screens.css':'screens.css','/logo.png':'logo.png','/cover.png':'cover.png'}
+let file=Object.hasOwn(publicFiles,route)?publicFiles[route]:null
+if(!file&&!user)return route==='/game'?go('/'):send({},401)
+if(route==='/state'||(route==='/choice'&&body))return send(await state(user.name,body))
+if(route==='/messages')return send({messages:await query('SELECT * FROM inbox WHERE name=$1 ORDER BY id DESC LIMIT 30',user.name),key:null,active:false})
+if(route==='/portrait')return send((await one('SELECT face FROM portraits WHERE name=$1',user.name))||{})
+if(route==='/ranking')return send(await standings(user.name))
+if(route==='/history'){
+let a=await state(user.name)
+let history=(await query('SELECT cycle,wire,stake,pay,balance FROM rounds WHERE name=$1 ORDER BY cycle DESC LIMIT 100',user.name))
+let summary=(await one('SELECT count(*) games,coalesce(sum(pay-stake),0) net,coalesce(sum(stake),0) volume FROM rounds WHERE name=$1',user.name))
+let invited=(await one('SELECT count(*) n FROM invites WHERE inviter=$1',user.name)).n
+return send({requests:await query('SELECT * FROM requests WHERE name=$1 ORDER BY id DESC LIMIT 100',user.name),history,summary,invited,balance:a.balance,until:a.until})
+}
+if(!file)file=new Map([['/push.js','push.js'],['/game','game.html'],['/scene.js','scene.js'],['/plumes.png','plumes.png'],['/rounded.js','rounded.js'],['/cut.wav','cut.wav'],['/screens.js','screens.js'],['/screens.css','screens.css'],['/boom.wav','boom.wav'],['/three.module.min.js','three.module.min.js'],['/three.core.min.js','three.core.min.js']]).get(route)
+if(!file)return send({},404)
+let buf=fs.readFileSync(path.join(__dirname,file))
+res.setHeader('Content-Type',({html:'text/html; charset=utf-8',png:'image/png',css:'text/css',js:'text/javascript',wav:'audio/wav'})[file.split('.').pop()]);res.end(buf)
+}}
+}
+let count=0;setInterval(()=>count=0,60000).unref()
+let busy=false
+async function settleDue(){
+ if(busy)return
+ busy=true
+ try{await transaction(async c=>{
+ const rows=await c.query('SELECT name FROM users WHERE wire>=0 AND pay<0 AND cycle<=$1 ORDER BY name FOR UPDATE',[Math.floor((Date.now()-20000)/24000)])
+ for(const r of rows.rows)await services(c).state(r.name)
+ })}catch(e){console.error(e.message)}finally{busy=false}
+}
+if(!hosted)setInterval(settleDue,1000)
+const ticket=crypto.createHash('sha256').update(secret).digest('hex')
+return async(req,res)=>{
+ res.setHeader('Cache-Control','no-store')
+ res.setHeader('Referrer-Policy','no-referrer')
+ res.setHeader('X-Frame-Options','DENY')
+ const send=(obj,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(obj))}
+ try{
+ if(req.headers.host!==new URL(origin()).host||req.url.startsWith('/admin'))return send({},404)
+ if(req.url==='/invite'&&req.method==='POST'&&req.headers.origin===origin()&&req.headers['x-test']===secret){
+ res.setHeader('Set-Cookie','test='+ticket+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=21600'+secure());return send({})
+ }
+ if(!(req.headers.cookie||'').split(/; */).includes('test='+ticket)){
+ if(req.url!=='/'||req.method!=='GET')return send({},403)
+ res.setHeader('Content-Type','text/html; charset=utf-8')
+ return res.end(`<meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#101522;color:white;font:18px system-ui;padding:10%">BLAST X · Test privé<br>Crédits fictifs uniquement. Utilise un pseudo et un mot de passe de test.<p id="msg">Ouvre le lien privé complet.</p><script>if(location.hash){let k=location.hash.slice(1);history.replaceState(null,'','/');fetch('/invite',{method:'POST',headers:{'X-Test':k}}).then(r=>{if(r.ok)msg.innerHTML='<a style="color:orange" href="/">Accéder au test →</a>'})}</script>`)
+ }
+ if(hosted&&req.url==="/state")await settleDue()
+ let reply
+ await transaction(c=>services(c).handle(req,res,(obj,status)=>{reply=[obj,status]}))
+ if(reply)send(...reply)
+ }catch(e){console.error(e.message);if(!res.headersSent)send({error:'Requête impossible.'},400)}
+}
+}
+let init
+module.exports=async(req,res)=>{
+ try{init??=main();const handler=await init;await handler(req,res)}
+ catch{res.writeHead(503);res.end('Service indisponible')}
+}
+if(require.main===module)main().then(handler=>http.createServer(handler).listen(port,'127.0.0.1',()=>console.log('ready',port))).catch(e=>{console.error(e.message);process.exit(1)})

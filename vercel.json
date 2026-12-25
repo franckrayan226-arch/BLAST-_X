@@ -1,0 +1,1 @@
+{"functions":{"api/index.js":{"includeFiles":"*.{html,css,png,wav,js,sql}"}},"rewrites":[{"source":"/(.*)","destination":"/api/index"}]}
