@@ -1,13 +1,11 @@
 const fs=require('fs'),crypto=require('crypto'),http=require('http'),path=require('path'),derive=require('util').promisify(crypto.scrypt)
 const port=Number(process.env.PORT||4386), host='127.0.0.1:'+port
 const hosted=!!process.env.VERCEL
-const secret=process.env.TEST_KEY||crypto.randomBytes(24).toString('hex')
-if(secret.length<32)throw Error('TEST_KEY')
 const origin=()=>process.env.PUBLIC_ORIGIN||(fs.existsSync('.origin')?fs.readFileSync('.origin','utf8').trim():'http://'+host)
 const secure=()=>origin().startsWith('https:')?'; Secure':''
 async function main(){
 const url=process.env.DATABASE_URL
-if(hosted&&(!url||!process.env.TEST_KEY||!/^https:\/\/[^/]+$/.test(process.env.PUBLIC_ORIGIN||'')))throw Error('Configuration privée manquante')
+if(hosted&&(!url||!/^https:\/\/[^/]+$/.test(process.env.PUBLIC_ORIGIN||'')))throw Error('Configuration privée manquante')
 const pool=url?new(require('pg').Pool)({connectionString:url,max:4}):new(require('@electric-sql/pglite').PGlite)('./private-pg')
 const schema=fs.readFileSync(path.join(__dirname,'schema.sql'),'utf8')
 if(!url)await pool.exec(schema);else if(!hosted)await pool.query(schema)
@@ -176,6 +174,7 @@ if(route==='/')route=user?'/game':'/access'
 let publicFiles={'/access':'access.html','/screens.css':'screens.css','/logo.png':'logo.png','/cover.png':'cover.png'}
 let file=Object.hasOwn(publicFiles,route)?publicFiles[route]:null
 if(!file&&!user)return route==='/game'?go('/'):send({},401)
+if(hosted&&route==='/state')await settleDue(client)
 if(route==='/state'||(route==='/choice'&&body))return send(await state(user.name,body))
 if(route==='/messages')return send({messages:await query('SELECT * FROM inbox WHERE name=$1 ORDER BY id DESC LIMIT 30',user.name),key:null,active:false})
 if(route==='/portrait')return send((await one('SELECT face FROM portraits WHERE name=$1',user.name))||{})
@@ -195,16 +194,15 @@ res.setHeader('Content-Type',({html:'text/html; charset=utf-8',png:'image/png',c
 }
 let count=0;setInterval(()=>count=0,60000).unref()
 let busy=false
-async function settleDue(){
+async function settleDue(existing){
  if(busy)return
  busy=true
- try{await transaction(async c=>{
+ try{const run=existing?fn=>fn(existing):transaction;await run(async c=>{
  const rows=await c.query('SELECT name FROM users WHERE wire>=0 AND pay<0 AND cycle<=$1 ORDER BY name FOR UPDATE',[Math.floor((Date.now()-20000)/24000)])
  for(const r of rows.rows)await services(c).state(r.name)
  })}catch(e){console.error(e.message)}finally{busy=false}
 }
-if(!hosted)setInterval(settleDue,1000)
-const ticket=crypto.createHash('sha256').update(secret).digest('hex')
+if(!hosted)setInterval(()=>settleDue(),1000)
 return async(req,res)=>{
  res.setHeader('Cache-Control','no-store')
  res.setHeader('Referrer-Policy','no-referrer')
@@ -212,15 +210,6 @@ return async(req,res)=>{
  const send=(obj,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(obj))}
  try{
  if(req.headers.host!==new URL(origin()).host||req.url.startsWith('/admin'))return send({},404)
- if(req.url==='/invite'&&req.method==='POST'&&req.headers.origin===origin()&&req.headers['x-test']===secret){
- res.setHeader('Set-Cookie','test='+ticket+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=21600'+secure());return send({})
- }
- if(!(req.headers.cookie||'').split(/; */).includes('test='+ticket)){
- if(req.url!=='/'||req.method!=='GET')return send({},403)
- res.setHeader('Content-Type','text/html; charset=utf-8')
- return res.end(`<meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#101522;color:white;font:18px system-ui;padding:10%">BLAST X · Test privé<br>Crédits fictifs uniquement. Utilise un pseudo et un mot de passe de test.<p id="msg">Ouvre le lien privé complet.</p><script>if(location.hash){let k=location.hash.slice(1);history.replaceState(null,'','/');fetch('/invite',{method:'POST',headers:{'X-Test':k}}).then(r=>{if(r.ok)msg.innerHTML='<a style="color:orange" href="/">Accéder au test →</a>'})}</script>`)
- }
- if(hosted&&req.url==="/state")await settleDue()
  let reply
  await transaction(c=>services(c).handle(req,res,(obj,status)=>{reply=[obj,status]}))
  if(reply)send(...reply)

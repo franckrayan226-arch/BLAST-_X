@@ -1,6 +1,6 @@
-BLAST X — test privé, crédits fictifs
-Node 24. Depuis ce dossier, npm ci puis node verify.cjs.
-Définir TEST_KEY avec 24 octets aléatoires en hexadécimal dans l’environnement du serveur. Ne pas publier cette valeur. Démarrer avec node server.cjs. Ouvrir http://127.0.0.1:4386/# suivi de la valeur de TEST_KEY. Pour un tunnel HTTPS, définir PUBLIC_ORIGIN avec son origine exacte sans barre finale et conserver l’en-tête Host.
-Sans DATABASE_URL, PostgreSQL embarqué PGlite écrit dans private-pg. Une seule instance. Pour tester avec pg, utiliser DATABASE_URL vers une base PostgreSQL vide dédiée, connexion TLS vérifiée. Le schéma se crée au démarrage. Aucune copie des comptes SQLite, aucun back-office distant ni argent réel. Ne pas utiliser en production.
-Pour le test de parcours node smoke.cjs, créer .origin et .key privés avec les valeurs de PUBLIC_ORIGIN et TEST_KEY. Le test crée un compte et joue une manche fictive.
-Pour Vercel, utiliser le framework Other avec un répertoire public vide pour les fichiers statiques. Appliquer schema.sql au préalable dans une base dédiée. Définir DATABASE_URL, TEST_KEY et PUBLIC_ORIGIN en variables privées. Le serveur hébergé règle les parties à la demande lors du suivi du jeu. Sans requête, le règlement attend le prochain accès. Aucune garantie de traitement continu.
+BLAST X — crédits fictifs uniquement
+Node 24. Installer avec npm ci, vérifier avec npm test et lancer avec npm start.
+Ouvrir http://127.0.0.1:4386/ puis créer un compte de test.
+Sans DATABASE_URL, utilisation locale de PGlite. Sur Vercel, définir DATABASE_URL et PUBLIC_ORIGIN (origine HTTPS sans barre finale), puis appliquer schema.sql à une base dédiée avant déploiement.
+Pour node smoke.cjs, écrire l’origine dans .origin. Ce test crée un compte et joue une manche simulée.
+L’administration est séparée. Aucun paiement réel.
