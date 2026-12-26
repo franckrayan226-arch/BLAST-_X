@@ -185,8 +185,16 @@ if(k==='profile'){
  localStorage.setItem('seen:'+name,result.messages[0]?.id||0)
  $('bell').classList.remove('unread')
  const safe=t=>t.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
- header('Notifications','<button class="secondary" id="pushSwitch">'+(result.active?'Désactiver les alertes':'Activer sur cet appareil')+'</button><p id="pushStatus"></p>'+stack(result.messages.map(m=>'<div class="item"><span>'+safe(m.body)+'<div class="hint">'+date(m.stamp)+'</div></span></div>').join('')||'<div class="item">Aucun message.</div>'),'profile')
+ header('Notifications','<button class="secondary" id="pushSwitch">'+(result.active?'Désactiver les alertes':'Activer sur cet appareil')+'</button>'+(result.active?'<button class="secondary" id="testPush">Tester sur ce téléphone</button>':'')+'<p id="pushStatus"></p>'+stack(result.messages.map(m=>'<div class="item"><span>'+safe(m.body)+'<div class="hint">'+date(m.stamp)+'</div></span></div>').join('')||'<div class="item">Aucun message.</div>'),'profile')
  const toggle=$('pushSwitch')
+ if($('testPush'))$('testPush').onclick=async e=>{
+ const button=e.currentTarget;button.disabled=true
+ try{
+ const r=await api('/push-test',{})
+ if(id===ticket)$('pushStatus').textContent=r.delivery?.includes('accepté')?'Envoi accepté. Vérifie la notification sur ton téléphone.':'Envoi non confirmé. Vérifie les permissions ou réactive les alertes.'
+ }catch{if(id===ticket)$('pushStatus').textContent='Test indisponible. Réessaie dans une minute.'}
+ finally{button.disabled=false}
+ }
  if(!result.key||!window.PushManager||!navigator.serviceWorker||!window.Notification){
  toggle.disabled=true;$('pushStatus').textContent='Sur iPhone, ajoute BLAST X à l’écran d’accueil puis ouvre son icône. Sinon, vérifie la compatibilité du navigateur.'
  }

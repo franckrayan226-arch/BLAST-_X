@@ -93,6 +93,15 @@ if(req.method==='POST'){
 if(req.headers.origin!==origin()||req.headers['content-type']!=='application/json')return send({},403)
 let raw='';req.setEncoding('utf8');for await(let chunk of req){raw+=chunk;if(raw.length>2048)return send({},413)}
 body=JSON.parse(raw)
+if(route==='/push-test'){
+ if(!user)return send({},401)
+ if(await require('./limits.cjs')(client.query.bind(client),req,'test-push|'+user.name,3))return send({error:'Limite atteinte'},429)
+ const device=await one('SELECT subscription FROM bx_devices WHERE sid=$1 AND name=$2',token,user.name)
+ if(!device)return send({error:'Active les alertes sur cet appareil.'},409)
+ const m=await one("INSERT INTO inbox(name,stamp,body) VALUES($1,$2,'Test de notification sur cet appareil') RETURNING id",user.name,Date.now())
+ out.push({id:m.id,name:user.name,device,alert:'Les alertes BLAST X fonctionnent sur cet appareil.'})
+ return send({ok:true})
+}
 if(route==='/subscribe'){
  if(!user)return send({},401)
  if(body.off===true){await query('delete from bx_devices where sid=$1',token);return send({ok:true})}
@@ -229,7 +238,10 @@ return async(req,res)=>{
  if(live&&(req.url==='/state'||req.url==='/choice'))return await live(req,res,send)
  let reply,out=[]
  await transaction(c=>services(c,out).handle(req,res,(obj,status)=>{reply=[obj,status]}))
- if(out.length)await alerts.deliver(pool,out[0])
+ if(out.length){
+ const delivery=await alerts.deliver(pool,out[0])
+ if(out[0].device&&reply)reply[0].delivery=delivery
+ }
  if(reply)send(...reply)
  }catch(e){console.error(e.message);if(!res.headersSent)send({error:'Requête impossible.'},400)}
 }

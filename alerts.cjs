@@ -11,7 +11,7 @@ function valid(s){
 async function deliver(db,msg){
  if(!keys||!msg)return 'Interne'
  try{
- const {rows}=await db.query('select subscription from bx_active_devices where name=$1 limit 20',[msg.name])
+ const {rows}=msg.device?{rows:[msg.device]}:await db.query('select subscription from bx_active_devices where name=$1 limit 20',[msg.name])
  if(!rows.length)return 'Interne'
  const results=await Promise.allSettled(rows.map(async({subscription:s})=>{
  if(!valid(s))throw Error('Abonnement incorrect')
