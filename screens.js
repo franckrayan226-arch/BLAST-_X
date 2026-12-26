@@ -266,7 +266,7 @@ if(k==='faces'){
  header(label,`<form id="transfer"><div class="card send"><div class="available">${icon('cash')} Solde disponible <b>${visibleSum(a.balance)} FCFA</b></div>
  <label for="sum">${dep?'Montant à déposer':'Montant à retirer'}</label><div class="number"><input id="sum" type="number" inputmode="numeric" min="1" max="${limit}" required value="${limit?Math.min(1000,limit):''}" placeholder="0"><em>FCFA</em></div>
  <div class="quick">${[1000,2500,5000,10000].map(n=>'<button type="button" data-value="'+n+'" '+(n>limit?'disabled':'')+'>'+money(n)+'</button>').join('')}</div></div>
- <h3>${dep?'Mode de dépôt':'Mode de retrait'}</h3><div class="stack" id="provider">${['SaaS Pay','Lomopay'].map((n,i)=>'<label><span>'+n[0]+'</span>'+n+'<input name="network" type="radio" value="'+n+'" '+(i?'':'checked')+'></label>').join('')}</div>
+ <h3>${dep?'Mode de dépôt':'Mode de retrait'}</h3><div class="stack" id="provider">${(a.sasTest?['SasPay sandbox','Lomopay']:['SaaS Pay','Lomopay']).map((n,i)=>'<label><span>' +n[0]+'</span>'+(n==='SaaS Pay'?'SasPay · simulation':n)+'<input name="network" type="radio" value="'+n+'" '+(i?'':'checked')+'></label>').join('')}</div>
  <p class="notice">${icon('shield')} Simulation uniquement. Aucun transfert d’argent réel.</p><button class="primary" ${limit?'':'disabled'}>Voir le récapitulatif ${icon('next')}</button></form>`,'cash')
  const paint=()=>panel.querySelectorAll('[data-value]').forEach(b=>b.classList.toggle('pick',+b.dataset.value===+$('sum').value))
  panel.querySelectorAll('[data-value]').forEach(b=>b.onclick=()=>{$('sum').value=b.dataset.value;paint()})
@@ -274,12 +274,15 @@ if(k==='faces'){
  $('transfer').onsubmit=e=>{
  e.preventDefault()
  const amount=+$('sum').value,provider=$('transfer').elements.network.value
- header(label+' · Crédits de test',stack(item('Prestataire simulé',provider)+item('Montant',fmt(amount))+item('Solde projeté',visibleSum(a.balance+(dep?amount:-amount))+' F'))+'<p id="noticeTx">Le solde de test sera mis à jour immédiatement. Aucun transfert d’argent réel.</p><button id="confirmTx" class="primary">Confirmer la simulation</button>','cash')
+ const sandbox=provider==='SasPay sandbox'
+ header(label+' · Crédits de test',(sandbox?'<label>Réseau de test<select id="sasNet"><option value="moov_bf">Moov BF</option><option value="orange_bf">Orange BF</option></select></label><label>Scénario<select id="sasCase"><option value="0">Succès</option><option value="1">Échec</option><option value="2">Solde insuffisant</option><option value="9">En attente</option></select></label><p>Sandbox · 500 à 50 000 crédits · numéro fictif</p>':'')+stack(item('Prestataire simulé',provider)+item('Montant',fmt(amount))+item('Solde projeté',visibleSum(a.balance+(dep?amount:-amount))+' F'))+'<p id="noticeTx">Le solde de test change après confirmation. Aucun transfert d’argent réel.</p><button id="confirmTx" class="primary">Confirmer la simulation</button>','cash')
  const ref=crypto.randomUUID();$('confirmTx').onclick=async e=>{
  const button=e.currentTarget;button.disabled=true
  try{
- const result=await api('/request',{kind:label,amount,provider,ref})
+ if(sandbox){$('sasNet').disabled=true;$('sasCase').disabled=true}
+ const result=await api('/request',{kind:label,amount,provider,ref,network:$('sasNet')?.value,scenario:$('sasCase')?.value})
  if(ticket!==id)return
+ if(result.pending){button.disabled=false;button.textContent='Vérifier le statut'}
  if(result.error){$('noticeTx').textContent=result.error;return}
  sync();header('Opération confirmée','<p>'+label+' de '+fmt(amount)+' en crédits de test · n° '+result.id+'</p>'+btn('Voir le portefeuille','cash'),'cash')
  }catch{if(ticket===id)$('noticeTx').textContent='Vérifie tes demandes dans le portefeuille avant de recommencer.'}

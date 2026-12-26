@@ -23,3 +23,8 @@ IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='bx_payout_v2' AND conre
  ALTER TABLE rounds ADD CONSTRAINT bx_payout_v2 CHECK (stake IS NOT NULL AND pay IS NOT NULL AND pay*10 BETWEEN stake AND 15*stake AND balance>=0);
 END IF;
 END $$;
+
+CREATE TABLE IF NOT EXISTS bx_sas_tests(
+ name text REFERENCES users(name),ref text,params text NOT NULL,external_id text UNIQUE NOT NULL,
+ status text NOT NULL,PRIMARY KEY(name,ref)
+);

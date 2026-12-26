@@ -1,0 +1,47 @@
+const assert=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs')
+const name='Test'+Date.now().toString().slice(-10)
+const origin='https://127.0.0.1:4559',local='http://127.0.0.1:4559'
+Object.assign(process.env,{PUBLIC_ORIGIN:origin,VERCEL:'1',SASPAY_TEST_PLAYER:name,SASPAY_TEST_KEY:'sk_test_fixture',DATABASE_URL:'postgresql://bench:'+encodeURIComponent(process.env.PGPASSWORD)+'@127.0.0.1:54983/postgres'})
+const native=fetch,server=http.createServer(require('./server.cjs')),ids=new Map()
+let cookie='',calls=0
+global.fetch=async(url,opt)=>{
+ assert(url.startsWith('https://sandbox-api.saspay.me/api/v1/'))
+ assert.equal(opt.redirect,'error')
+ if(opt.method==='POST'){
+ const input=JSON.parse(opt.body),id=crypto.randomUUID()
+ assert(opt.headers['Idempotency-Key'])
+ ids.set(id,input.customer.phone.slice(-1));calls++
+ return Response.json({success:true,data:{id}})
+ }
+ const id=url.split('/').at(-3),k=ids.get(id)
+ return Response.json({success:true,data:{id,currency:'XOF',requested_amount:k==='2'?999:1000,status:k==='9'?'PENDING':k==='1'?'FAILED':'SUCCESS'}})
+}
+async function api(p,b){
+ const res=await native(local+p,{method:b?'POST':'GET',headers:{origin,cookie,'content-type':'application/json'},body:b&&JSON.stringify(b)})
+ if(res.headers.has('set-cookie'))cookie=res.headers.get('set-cookie').split(';')[0]
+ assert.equal(res.status,200)
+ return res.json()
+}
+;(async()=>{
+ const c=new(require('pg').Client)({connectionString:process.env.DATABASE_URL})
+ await c.connect();await c.query(fs.readFileSync('risk.sql','utf8'));await c.end()
+ await new Promise(r=>server.listen(4559,'127.0.0.1',r))
+ await api('/register',{name,pw:crypto.randomUUID()})
+ const b={kind:'Dépôt',amount:1000,network:'moov_bf',provider:'SasPay sandbox'}
+ for(const scenario of ['1','2','9']){
+ const r=await api('/request',{...b,scenario,ref:crypto.randomUUID()})
+ assert(r.error);assert.equal(r.pending,scenario==='9')
+ assert.equal((await api('/state')).balance,50000)
+ }
+ const req={...b,scenario:'0',ref:crypto.randomUUID()}
+ const first=await api('/request',req);assert(first.id)
+ assert.equal((await api('/request',req)).id,first.id)
+ assert.equal((await api('/state')).balance,51000)
+ assert((await api('/request',{...req,kind:'Retrait',network:'orange_bf',ref:crypto.randomUUID()})).id)
+ assert.equal((await api('/state')).balance,50000)
+ assert.equal(calls,5)
+ assert.equal((await api('/history')).requests.length,2)
+ process.env.SASPAY_TEST_KEY='sk_live_fixture'
+ assert(!require('./saspay.cjs').enabled(name))
+ console.log('OK sandbox mock')
+})().then(()=>process.exit(0),e=>{console.error(e);process.exit(1)})

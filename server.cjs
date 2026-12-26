@@ -1,5 +1,6 @@
 const fs=require('fs'),crypto=require('crypto'),http=require('http'),path=require('path'),derive=require('util').promisify(crypto.scrypt)
 const port=Number(process.env.PORT||4386), host='127.0.0.1:'+port
+const sas=require('./saspay.cjs')
 const alerts=require('./alerts.cjs')
 const hosted=!!process.env.VERCEL
 const origin=()=>process.env.PUBLIC_ORIGIN||(fs.existsSync('.origin')?fs.readFileSync('.origin','utf8').trim():'http://'+host)
@@ -25,7 +26,7 @@ async function query(sql,...values){
 const one=async(...args)=>(await query(...args))[0]
 const audit=(a,b,c='',d='')=>query('INSERT INTO audit(stamp,actor,event,subject,detail) VALUES($1,$2,$3,$4,$5)',Date.now(),a,b,c,d)
 async function transfer(n,b){
- if(!['Dépôt','Retrait'].includes(b.kind)||!['SaaS Pay','Lomopay'].includes(b.provider)||!Number.isInteger(b.amount)||b.amount<1||b.amount>1e7||!/^[-a-z0-9]{36}$/.test(b.ref))return {error:'Paramètres invalides'}
+ if(!['Dépôt','Retrait'].includes(b.kind)||!['SaaS Pay','Lomopay','SasPay sandbox'].includes(b.provider)||!Number.isInteger(b.amount)||b.amount<1||b.amount>1e7||!/^[-a-z0-9]{36}$/.test(b.ref))return {error:'Paramètres invalides'}
  const u=await state(n)
  const prev=await one('SELECT * FROM requests WHERE name=$1 AND ref=$2',n,b.ref)
  if(prev)return prev.amount===b.amount&&prev.kind===b.kind&&prev.provider===b.provider?{id:prev.id}:{error:'Référence utilisée'}
@@ -111,7 +112,25 @@ if(route==='/subscribe'){
  await query('insert into bx_devices(endpoint,name,sid,subscription) values($1,$2,$3,$4)',s.endpoint,user.name,token,JSON.stringify({endpoint:s.endpoint,keys:s.keys}))
  return send({ok:true})
 }
-if(route==='/request'&&user&&body)return send(await transfer(user.name,body))
+if(route==='/request'&&user&&body){
+ if(body.provider==='SasPay sandbox'){
+ const name=user.name
+ if(!sas.enabled(name))return send({},403)
+ if(await require('./limits.cjs')(client.query.bind(client),req,'sandbox|'+name,8))return send({error:'Réessaie dans une minute.'})
+ if(!(await one('select pg_try_advisory_xact_lock(99,hashtext($1)) ok',name)).ok)return send({error:'Test déjà en cours.'})
+ const params=JSON.stringify([body.kind,body.amount,body.network,body.scenario])
+ const prev=await one('select * from bx_sas_tests where name=$1 and ref=$2',name,body.ref)
+ if(prev&&prev.params!==params)return send({error:'Référence utilisée.'})
+ let result=prev
+ if(!prev||prev.status==='PENDING'){
+ try{result=await sas.run({...body,name},prev?.external_id)}
+ catch{return send({error:'Test SasPay non confirmé. Aucun mouvement de solde.'})}
+ await query('insert into bx_sas_tests values($1,$2,$3,$4,$5) on conflict(name,ref) do update set status=excluded.status',name,body.ref,params,result.id,result.status)
+ }
+ if(result.status!=='SUCCESS')return send({pending:result.status==='PENDING',error:result.status==='PENDING'?'En attente de confirmation SasPay.':'Test refusé ou incohérent. Solde inchangé.'})
+ }
+ return send(await transfer(user.name,body))
+}
 if(['/login','/register','/recover','/backup'].includes(route)){
 const limit=require('./limits.cjs'),run=client.query.bind(client)
 if(await limit(run,req,'access',30)||await limit(run,req,route+'|'+String(body?.name||user?.name||'').toLowerCase(),8))return send({error:'Réessaie dans une minute.'},429)
@@ -209,7 +228,7 @@ let history=(await query('SELECT cycle,wire,stake,pay,balance,refunded FROM roun
 let summary=(await one('SELECT count(*) games,coalesce(sum(pay-stake),0) net,coalesce(sum(stake),0) volume FROM rounds WHERE name=$1',user.name))
 let invited=(await one('SELECT count(*) n FROM invites WHERE inviter=$1',user.name)).n
 const referral=await one('SELECT count(*) entries,coalesce(sum(base_fee),0) fees FROM bx_referrals WHERE partner=$1',user.name)
-return send({referral,requests:await query('SELECT * FROM requests WHERE name=$1 ORDER BY id DESC LIMIT 100',user.name),history,summary,invited,balance:a.balance,until:a.until})
+return send({sasTest:sas.enabled(user.name),referral,requests:await query('SELECT * FROM requests WHERE name=$1 ORDER BY id DESC LIMIT 100',user.name),history,summary,invited,balance:a.balance,until:a.until})
 }
 if(!file)file=new Map([['/push.js','push.js'],['/game','game.html'],['/scene.js','scene.js'],['/plumes.png','plumes.png'],['/rounded.js','rounded.js'],['/cut.wav','cut.wav'],['/screens.js','screens.js'],['/screens.css','screens.css'],['/boom.wav','boom.wav'],['/three.module.min.js','three.module.min.js'],['/three.core.min.js','three.core.min.js']]).get(route)
 if(!file)return send({},404)
