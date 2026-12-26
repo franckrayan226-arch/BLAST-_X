@@ -15,11 +15,11 @@ async function deliver(db,msg){
  if(!rows.length)return 'Interne'
  const results=await Promise.allSettled(rows.map(async({subscription:s})=>{
  if(!valid(s))throw Error('Abonnement incorrect')
- await (await import("web-push")).sendNotification(s,JSON.stringify({body:msg.alert}),{TTL:300,timeout:3500,vapidDetails:{subject:'https://niiva.site',...keys}})
+ await (await import("web-push")).sendNotification(s,JSON.stringify({body:msg.alert,proof:msg.proof}),{TTL:300,timeout:3500,vapidDetails:{subject:'https://niiva.site',...keys}})
  }))
  const n=results.filter(r=>r.status==='fulfilled').length
  const delivery=n?'Interne · Push accepté '+n+'/'+rows.length:'Interne · Échec push'
- await db.query('update inbox set delivery=$1 where id=$2',[delivery,msg.id])
+ await db.query("update inbox set delivery=$1 where id=$2 and delivery='Interne'",[delivery,msg.id])
  return delivery
  }catch{return 'Interne'}
 }

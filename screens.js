@@ -179,19 +179,32 @@ if(k==='profile'){
  const result=await api('/messages')
  if(result.active&&navigator.serviceWorker){
  const reg=await navigator.serviceWorker.getRegistration()
+ if(reg)reg.update().catch(()=>{})
  result.active=!!(reg&&await reg.pushManager.getSubscription())
  }
  if(id!==ticket)return
  localStorage.setItem('seen:'+name,result.messages[0]?.id||0)
  $('bell').classList.remove('unread')
  const safe=t=>t.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
- header('Notifications','<button class="secondary" id="pushSwitch">'+(result.active?'Désactiver les alertes':'Activer sur cet appareil')+'</button>'+(result.active?'<button class="secondary" id="testPush">Tester sur ce téléphone</button>':'')+'<p id="pushStatus"></p>'+stack(result.messages.map(m=>'<div class="item"><span>'+safe(m.body)+'<div class="hint">'+date(m.stamp)+'</div></span></div>').join('')||'<div class="item">Aucun message.</div>'),'profile')
+ header('Notifications','<button class="secondary" id="pushSwitch">'+(result.active?'Désactiver les alertes':'Activer sur cet appareil')+'</button>'+(result.active?'<button class="secondary" id="testPush">Tester sur ce téléphone</button>':'')+'<p id="pushStatus"></p>'+stack(result.messages.map(m=>'<div class="item"><span>'+safe(m.body)+'<div class="hint">'+date(m.stamp)+(m.delivery==='Notification affichée par le navigateur'?' · Affichage confirmé':'')+'</div></span></div>').join('')||'<div class="item">Aucun message.</div>'),'profile')
  const toggle=$('pushSwitch')
  if($('testPush'))$('testPush').onclick=async e=>{
  const button=e.currentTarget;button.disabled=true
  try{
  const r=await api('/push-test',{})
  if(id===ticket)$('pushStatus').textContent=r.delivery?.includes('accepté')?'Envoi accepté. Vérifie la notification sur ton téléphone.':'Envoi non confirmé. Vérifie les permissions ou réactive les alertes.'
+  if(r.testId&&r.delivery?.includes('accepté')){
+ for(const delay of [1200,2500,5000,9000]){
+ await new Promise(resolve=>setTimeout(resolve,delay))
+ if(id!==ticket)return
+ const data=await api('/messages')
+ if(id!==ticket)return
+ if(data.messages?.some(m=>m.id===r.testId&&m.delivery==='Notification affichée par le navigateur')){
+ $('pushStatus').textContent='Affichage confirmé par le navigateur de cet appareil.';return
+ }
+ }
+ $('pushStatus').textContent='Envoi accepté, affichage non confirmé. Vérifie les autorisations du téléphone.'
+ }
  }catch{if(id===ticket)$('pushStatus').textContent='Test indisponible. Réessaie dans une minute.'}
  finally{button.disabled=false}
  }

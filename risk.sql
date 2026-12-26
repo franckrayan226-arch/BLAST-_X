@@ -28,3 +28,8 @@ CREATE TABLE IF NOT EXISTS bx_sas_tests(
  name text REFERENCES users(name),ref text,params text NOT NULL,external_id text UNIQUE NOT NULL,
  status text NOT NULL,PRIMARY KEY(name,ref)
 );
+
+CREATE TABLE IF NOT EXISTS bx_push_tests(
+ proof text PRIMARY KEY,sid text NOT NULL REFERENCES sessions(token) ON DELETE CASCADE,
+ id integer UNIQUE REFERENCES inbox(id) ON DELETE CASCADE,expires timestamptz NOT NULL
+);

@@ -94,13 +94,24 @@ if(req.method==='POST'){
 if(req.headers.origin!==origin()||req.headers['content-type']!=='application/json')return send({},403)
 let raw='';req.setEncoding('utf8');for await(let chunk of req){raw+=chunk;if(raw.length>2048)return send({},413)}
 body=JSON.parse(raw)
+if(route==='/push-receipt'){
+ if(!user||typeof body?.proof!=='string'||!/^[0-9a-f]{64}$/.test(body.proof))return send({},403)
+ const result=await one(`WITH ack AS (
+ DELETE FROM bx_push_tests WHERE proof=$1 AND sid=$2 AND expires>now() RETURNING id
+ ) UPDATE inbox SET delivery='Notification affichée par le navigateur'
+ WHERE id IN (SELECT id FROM ack) AND name=$3 RETURNING id`,digest(body.proof),token,user.name)
+ return result?send({ok:true}):send({},409)
+}
 if(route==='/push-test'){
  if(!user)return send({},401)
  if(await require('./limits.cjs')(client.query.bind(client),req,'test-push|'+user.name,3))return send({error:'Limite atteinte'},429)
  const device=await one('SELECT subscription FROM bx_devices WHERE sid=$1 AND name=$2',token,user.name)
  if(!device)return send({error:'Active les alertes sur cet appareil.'},409)
  const m=await one("INSERT INTO inbox(name,stamp,body) VALUES($1,$2,'Test de notification sur cet appareil') RETURNING id",user.name,Date.now())
- out.push({id:m.id,name:user.name,device,alert:'Les alertes BLAST X fonctionnent sur cet appareil.'})
+ const proof=rand()
+ await query('DELETE FROM bx_push_tests WHERE expires<=now()')
+ await query("INSERT INTO bx_push_tests VALUES($1,$2,$3,now()+interval '6 minutes')",digest(proof),token,m.id)
+ out.push({id:m.id,name:user.name,device,proof,alert:'Les alertes BLAST X fonctionnent sur cet appareil.'})
  return send({ok:true})
 }
 if(route==='/subscribe'){
@@ -259,7 +270,7 @@ return async(req,res)=>{
  await transaction(c=>services(c,out).handle(req,res,(obj,status)=>{reply=[obj,status]}))
  if(out.length){
  const delivery=await alerts.deliver(pool,out[0])
- if(out[0].device&&reply)reply[0].delivery=delivery
+ if(out[0].device&&reply)Object.assign(reply[0],{delivery,testId:out[0].id})
  }
  if(reply)send(...reply)
  }catch(e){console.error(e.message);if(!res.headersSent)send({error:'Requête impossible.'},400)}
