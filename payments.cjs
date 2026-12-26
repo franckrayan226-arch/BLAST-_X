@@ -31,7 +31,7 @@ async function reconcile(c,{name,ref},services){
  let result
  try{result=await sas.run(b,row.external_id)}catch(e){
  if(e.rejected&&!row.external_id)result={status:'FAILED',id:null}
- else return pending
+ else {await one('UPDATE bx_sas_tests SET checked=now() WHERE name=$1 AND ref=$2 RETURNING ref',name,ref);return pending}
  }
  status=result.status
  await one('UPDATE bx_sas_tests SET external_id=$3,status=$4,checked=now() WHERE name=$1 AND ref=$2 RETURNING ref',name,ref,result.id,status)
@@ -61,7 +61,7 @@ async function webhook(req,send,pool,processPayment){
  if(!valid(raw,req.headers,process.env.SASPAY_WEBHOOK_SECRET))return send({},401)
  const body=JSON.parse(raw.toString())
  if(body.event==='webhook.test')return send({ok:true})
- if(!/^(transaction|settlement)\./.test(body.event))return send({ok:true})
+ if(!/^(transaction|settlement|payout)\./.test(body.event))return send({ok:true})
  const id=body.data?.id
  const rows=validRef(id)?(await pool.query('SELECT name,ref FROM bx_sas_tests WHERE external_id=$1 AND status=$2',[id,'PENDING'])).rows:[]
  if(!rows.length&&body.event.startsWith('settlement.')){
@@ -70,4 +70,21 @@ async function webhook(req,send,pool,processPayment){
  for(const row of rows)await processPayment(row)
  return send({ok:true})
 }
-module.exports={prepare,reconcile,webhook,valid}
+async function sweep(req,send,pool,processPayment){
+ const secret=process.env.CRON_SECRET
+ if(!secret||req.method!=='GET'||req.headers.authorization!=='Bearer '+secret)return send({},401)
+ // Verify existing provider IDs only. Never initiate a payout from a scheduled job.
+ const {rows}=await pool.query(`SELECT name,ref FROM bx_sas_tests t
+ WHERE name=$1 AND external_id IS NOT NULL AND
+ ((status='PENDING' AND coalesce(checked,created)<now()-interval '1 minute')
+ OR (status='SUCCESS' AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.name=t.name AND r.ref=t.ref)))
+ ORDER BY checked NULLS FIRST,created LIMIT 8`,[process.env.SASPAY_TEST_PLAYER])
+ let errors=0
+ for(const row of rows){
+ try{const r=await processPayment(row);if(r.error&&!r.pending)errors++}
+ catch{errors++}
+ }
+ console.info('sandbox reconciliation',rows.length,errors)
+ return send({checked:rows.length,errors},errors?503:200)
+}
+module.exports={sweep,prepare,reconcile,webhook,valid}

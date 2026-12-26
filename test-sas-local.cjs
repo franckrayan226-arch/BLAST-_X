@@ -72,6 +72,24 @@ async function api(p,b){
  assert((await api('/request',{...payout,ref:crypto.randomUUID(),scenario:'1'})).error)
  assert.equal(Number((await api('/state')).held),0)
  assert.equal((await api('/state')).balance,50000)
+ process.env.CRON_SECRET=crypto.randomUUID()
+ const sweep=()=>native(local+'/reconcile',{headers:{authorization:'Bearer '+process.env.CRON_SECRET}})
+ assert.equal((await native(local+'/reconcile')).status,401)
+ const late={...payout,ref:crypto.randomUUID()}
+
+ const db=new(require('pg').Client)({connectionString:process.env.DATABASE_URL})
+ await db.connect()
+ // The preceding eight requests exhaust this fixture's minute bucket.
+ assert.match((await api('/request',late)).error,/minute/)
+ await db.query("DELETE FROM bx_limits WHERE bucket=$1",[require('crypto').createHash('sha256').update('sandbox|'+name+'|undefined').digest('hex')])
+ assert((await api('/request',late)).pending)
+ ids.set([...ids.keys()].at(-1),'0')
+ await db.query("update bx_sas_tests set checked=now()-interval '2 minutes' where ref=$1",[late.ref])
+ await db.end()
+ assert.deepEqual(await (await sweep()).json(),{checked:1,errors:0})
+ assert.equal((await api('/state')).balance,49000)
+ assert.equal(Number((await api('/state')).held),0)
+ assert.equal((await (await sweep()).json()).checked,0)
  process.env.SASPAY_TEST_KEY='sk_live_fixture'
  assert(!require('./saspay.cjs').enabled(name))
  console.log('OK sandbox mock')

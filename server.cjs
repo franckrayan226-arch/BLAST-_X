@@ -264,6 +264,7 @@ return async(req,res)=>{
  if(events.length)await alerts.deliver(pool,events[0]).catch(()=>console.warn('Push deferred'))
  return result
  }
+ if(req.url==='/reconcile')return await payments.sweep(req,send,pool,processPayment)
  if(req.url==='/sas-webhook')return await payments.webhook(req,send,pool,processPayment)
  if(live&&(req.url==='/state'||req.url==='/choice'))return await live(req,res,send)
  let reply,out=[]
