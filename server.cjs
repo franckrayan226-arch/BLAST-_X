@@ -8,7 +8,7 @@ async function main(){
 const url=process.env.DATABASE_URL
 if(hosted&&(!url||!/^https:\/\/[^/]+$/.test(process.env.PUBLIC_ORIGIN||'')))throw Error('Configuration privée manquante')
 const pool=url?new(require('pg').Pool)({connectionString:url,max:4}):new(require('@electric-sql/pglite').PGlite)('./private-pg')
-const schema=fs.readFileSync(path.join(__dirname,'schema.sql'),'utf8')
+const schema=fs.readFileSync(path.join(__dirname,'schema.sql'),'utf8')+fs.readFileSync(path.join(__dirname,'risk.sql'),'utf8')
 if(!url)await pool.exec(schema);else if(!hosted)await pool.query(schema)
 async function transaction(fn){
  if(!url)return pool.transaction(fn)
@@ -30,6 +30,7 @@ async function transfer(n,b){
  const prev=await one('SELECT * FROM requests WHERE name=$1 AND ref=$2',n,b.ref)
  if(prev)return prev.amount===b.amount&&prev.kind===b.kind&&prev.provider===b.provider?{id:prev.id}:{error:'Référence utilisée'}
  if(b.kind==='Retrait'&&(u.balance<b.amount||u.wire>=0&&u.pay<0))return {error:'Partie en cours ou solde insuffisant'}
+ if(!Number.isSafeInteger(u.balance+b.amount))return {error:'Limite de solde'}
  const now=Date.now()
  const r=await one('INSERT INTO requests(name,ref,kind,amount,provider,created,reviewed) VALUES($1,$2,$3,$4,$5,$6,$6) RETURNING id',n,b.ref,b.kind,b.amount,b.provider,now)
  await query('UPDATE users SET balance=balance+$1 WHERE name=$2',b.kind==='Dépôt'?b.amount:-b.amount,n)
@@ -51,7 +52,7 @@ async function standings(name) {
  const net=await leaders('SUM'),best=await leaders('MAX')
  return {joined,net:net.list,best:best.list,ranks:{net:net.mine,best:best.mine}}
 }
-const {payout}=require('./engine.cjs')
+const {payout,selection}=require('./engine.cjs')
 const newSalt=()=>'v2:'+rand()
 const key=(pw,salt)=>derive(pw,salt,64,salt.startsWith('v2:')?{N:32768,r:8,p:3,maxmem:67108864}:{})
 const resetError={error:'Pseudo ou code de secours incorrect.'}
@@ -63,6 +64,7 @@ let u=await read(name),now=Date.now(),cycle=Math.floor(now/24000),t=now%24000
 if(u.wire>=0&&u.pay<0&&now>=u.cycle*24000+20000){
 u.pay=payout(u.stake,crypto.randomInt(10))
 u.balance+=u.pay-u.stake
+if(!Number.isSafeInteger(u.balance)||u.balance<0)throw Error('Solde invalide')
 await audit('Moteur','Partie réglée',u.name,'Cycle '+u.cycle+' · Mise '+u.stake+' · Versé '+u.pay)
 ;(await query('INSERT INTO rounds VALUES($1,$2,$3,$4,$5,$6)',u.name,u.cycle,u.wire,u.stake,u.pay,u.balance))
 }
@@ -70,10 +72,9 @@ if(u.cycle!==cycle)Object.assign(u,{cycle,wire:-1,stake:0,pay:-1})
 let error=''
 if(body){
 let {wire,stake}=body
-if(await paused(name)>now)error='Pause en cours'
-else if(body.cycle!==cycle||t>=15000)error='Sélection terminée'
-else if(!Number.isInteger(wire)||wire< -1||wire>4||!Number.isInteger(stake)||stake<500||stake>50000||stake%500||stake>u.balance)error='Mise non disponible'
-else Object.assign(u,{wire,stake})
+const until=await paused(name)
+error=selection(body,Date.now(),u.balance,until)
+if(!error)Object.assign(u,{wire,stake:wire===-1?0:stake})
 }
 ;(await query('UPDATE users SET balance=$1,cycle=$2,wire=$3,stake=$4,pay=$5 WHERE name=$6',u.balance,u.cycle,u.wire,u.stake,u.pay,u.name))
 return {...u,noticeId:(await one('SELECT max(id) id FROM inbox WHERE name=$1',name)).id||0,now,error,until:await paused(name)}
@@ -101,7 +102,8 @@ if(route==='/subscribe'){
 }
 if(route==='/request'&&user&&body)return send(await transfer(user.name,body))
 if(['/login','/register','/recover','/backup'].includes(route)){
-if(++count>30)return send({error:'Réessaie dans une minute.'},429)
+const limit=require('./limits.cjs'),run=client.query.bind(client)
+if(await limit(run,req,'access',30)||await limit(run,req,route+'|'+String(body?.name||user?.name||'').toLowerCase(),8))return send({error:'Réessaie dans une minute.'},429)
 let {name,pw}=body||{}
 if(route==='/backup'){
  if(!user)return send({},401)
@@ -157,6 +159,7 @@ if(route==='/logout'){(await query('DELETE FROM sessions WHERE token=$1',token))
 if(route==='/pause'&&user){
 const hours=Number(body?.hours)
 if(![1,24,168].includes(hours))return send({},400)
+await read(user.name)
 if(await paused(user.name)>Date.now())return send({error:'Une pause est déjà active.'},409)
 let current=await state(user.name)
 if(current.wire>=0&&current.pay<0)return send({error:'Termine la partie ou annule ton choix avant de prendre une pause.'},409)
@@ -203,15 +206,15 @@ let buf=fs.readFileSync(path.join(__dirname,file))
 res.setHeader('Content-Type',({webmanifest:'application/manifest+json',html:'text/html; charset=utf-8',png:'image/png',css:'text/css',js:'text/javascript',wav:'audio/wav'})[file.split('.').pop()]);res.end(buf)
 }}
 }
-let count=0;setInterval(()=>count=0,60000).unref()
+
 let busy=false
 async function settleDue(existing){
  if(busy)return
  busy=true
  try{const run=existing?fn=>fn(existing):transaction;await run(async c=>{
- const rows=await c.query('SELECT name FROM users WHERE wire>=0 AND pay<0 AND cycle<=$1 ORDER BY name FOR UPDATE',[Math.floor((Date.now()-20000)/24000)])
+ const rows=await c.query('SELECT name FROM users WHERE wire>=0 AND pay<0 AND cycle<=$1 ORDER BY cycle,name LIMIT 32 FOR UPDATE SKIP LOCKED',[Math.floor((Date.now()-20000)/24000)])
  for(const r of rows.rows)await services(c).state(r.name)
- })}catch(e){console.error(e.message)}finally{busy=false}
+ })}catch(e){if(existing)throw e;console.error(e.code)}finally{busy=false}
 }
 if(!hosted)setInterval(()=>settleDue(),1000)
 return async(req,res)=>{
