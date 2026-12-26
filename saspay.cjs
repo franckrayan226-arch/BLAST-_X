@@ -9,7 +9,7 @@ async function run({name,kind,amount,ref,network,scenario},prior,request=fetch){
  const customer={phone:'+226'+phone}
  const headers={Authorization:'Bearer '+key(),'Content-Type':'application/json'}
  async function api(path,body){
- const response=await request(base+path,{method:body?'POST':'GET',headers,redirect:'error',signal:AbortSignal.timeout(4000),body:body&&JSON.stringify(body)})
+ const response=await request(base+path,{...(deposit?{}:require('./fixie.cjs').payoutOptions()),method:body?'POST':'GET',headers,redirect:'error',signal:AbortSignal.timeout(4000),body:body&&JSON.stringify(body)})
  if(!response.ok)throw Error('SasPay indisponible')
  const json=await response.json()
  if(json.success!==true||!json.data)throw Error('Réponse invalide')
@@ -33,3 +33,4 @@ async function run({name,kind,amount,ref,network,scenario},prior,request=fetch){
  return {id,status:['SUCCESS','FAILED','CANCELLED','EXPIRED'].includes(result.status)?result.status:'PENDING'}
 }
 module.exports={enabled,run}
+
