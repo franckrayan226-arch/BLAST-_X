@@ -41,7 +41,8 @@ for(const [k,v] of Object.entries(artPaths))art[k]=artUri('<svg xmlns="http://ww
 
 function transactionMark(k){
  const incoming=k==='deposit'
- return '<svg class="moneyMark" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 14v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3" opacity=".68"/><path d="'+(incoming?'M12 3v12m-4.5-4.5L12 15l4.5-4.5':'M12 15V3m-4.5 4.5L12 3l4.5 4.5')+'"/></svg>'
+ const arrow=incoming?'M20 4 10 14m0-6.6V14h6.6':'M10 14 20 4m-6.6 0H20v6.6'
+ return '<svg class="moneyMark" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.7H8.4C4.6 3.7 3 5.5 3 9.1v6.3C3 19.1 4.9 21 8.6 21h6.2c3.7 0 5.5-1.8 5.5-5.5V14" opacity=".6"/><path d="'+arrow+'"/></svg>'
 }
 const icon=k=>k==='deposit'||k==='withdraw'?transactionMark(k):art[k]?artImg(art[k]):lineIcon(k)
 const lineIcon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[k]+'"/></svg>'

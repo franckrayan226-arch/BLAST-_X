@@ -6,11 +6,11 @@ r.setPixelRatio(Math.min(devicePixelRatio,2));r.setSize(460,372,false);target.pr
 const s=new T.Scene(),cam=new T.OrthographicCamera(-5,5,3.087,-5.0,.1,100);cam.position.z=15
 let assembly=new T.Group();s.add(assembly)
 function light(x,y,z,c,n){let a=new T.DirectionalLight(c,n);a.position.set(x,y,z);s.add(a)}
-s.add(new T.HemisphereLight(0xffdabc,0x516184,.67))
-light(-3,6,4,0xffdfc4,3.4);light(6,1,-.2,0x7faacf,2.8);light(2,4,-2,0xff4820,3)
+s.add(new T.HemisphereLight(0xe8f4ff,0x516184,.67))
+light(-3,6,4,0xe1edff,3.4);light(6,1,-.2,0x98caff,2.8);light(2,4,-2,0xffad6a,3)
 const mat=(color,metalness=.2,roughness=.43)=>new T.MeshStandardMaterial({color,metalness,roughness})
-const steel=mat(0x726d6d,.6),edge=mat(0x938376,.57),dark=mat(0x13151b,.25),panel=mat(0x12322d),gold=mat(0xe6aa5d,.56),rubber=mat(0x080809,0),orange=new T.MeshBasicMaterial({color:0xffab47}),cyan=new T.MeshBasicMaterial({color:0x66ebf1})
-const red=mat(0xb82c22,.25,.5)
+const steel=mat(0x98adc4,.6),edge=mat(0x8da2b8,.57),dark=mat(0x101d32,.25),panel=mat(0x142d46),gold=mat(0xe6aa5d,.56),rubber=mat(0x080809,0),orange=new T.MeshBasicMaterial({color:0xffab47}),cyan=new T.MeshBasicMaterial({color:0x66ebf1})
+const red=mat(0x526d90,.25,.5)
 let e=document.createElement('canvas');e.width=512;e.height=256
 let paint=e.getContext('2d');paint.fillStyle='#14151b';paint.fillRect(0,0,512,256)
 for(let [x,y,w,h,color] of [[0,50,510,22,'#e2ecff'],[35,70,19,116,'#ffeece'],[210,110,180,5,'#fff'],[305,25,90,50,'#ffe4d7'],[460,56,15,155,'#e8f3ff'],[5,202,300,12,'#9f4d2c']]){paint.fillStyle=color;paint.fillRect(x,y,w,h)}
@@ -18,7 +18,7 @@ let env=new T.CanvasTexture(e);env.mapping=T.EquirectangularReflectionMapping;en
 steel.roughness=.26;edge.roughness=.3
 
 const tex=document.createElement('canvas');tex.width=1024;tex.height=128;let c=tex.getContext('2d')
-c.fillStyle='#e7d6cb';c.fillRect(0,0,1024,128)
+c.fillStyle='#e7f3ff';c.fillRect(0,0,1024,128)
 for(let i=0;i<45000;i++){c.fillStyle=Math.random()<.5?'#fff7':'#24130940';c.fillRect(Math.random()*1024,Math.random()*128,Math.random()*3,1)}
 for(let i=0;i<9000;i++){c.fillStyle=Math.random()<.5?'#110a0880':'#ffebe780';c.fillRect(Math.random()*1024,Math.random()*128,Math.random()*2.5,1.7)}
 for(let i=0;i<1950;i++){
@@ -31,7 +31,7 @@ let ao=c.createLinearGradient(0,0,0,128)
 for(let a of [0,1])for(let [dist,color] of [[0,'#1d0a05aa'],[.024,'#27090000'],[.064,'#36110811'],[.09,'#140605bb'],[.15,'#120602a0'],[.172,'#00000000'],[.25,'#1007009a']])ao.addColorStop(Math.abs(a-dist),color)
 c.fillStyle=ao;c.fillRect(0,0,1024,128)
 let grain=c.getImageData(0,0,1024,128)
-for(let i=0;i<grain.data.length;i+=4){let n=(Math.random()-.53)*95;for(let k=0;k<3;k++)grain.data[i+k]+=n}
+for(let i=0;i<grain.data.length;i+=4){let n=(Math.random()-.53)*48;for(let k=0;k<3;k++)grain.data[i+k]+=n}
 c.putImageData(grain,0,0)
 red.map=new T.CanvasTexture(tex);red.map.colorSpace=T.SRGBColorSpace;red.map.repeat.set(2,1);red.map.wrapS=T.RepeatWrapping;red.bumpMap=red.map;red.bumpScale=.025
 const cube=new T.BoxGeometry(),cyl=new T.CylinderGeometry(1,1,1,48)
@@ -50,12 +50,14 @@ let y=1.37-j*1.24
 let shape=new T.LatheGeometry([[0,-4.44],[.48,-4.44],[.56,-4.426],[.62,-4.36],[.635,-4.24],[.635,4.24],[.62,4.36],[.56,4.426],[.48,4.44],[0,4.44]].map(([x,y])=>new T.Vector2(x,y)),56)
 for(let k=0;k<shape.attributes.uv.count;k++)shape.attributes.uv.setY(k,shape.attributes.position.getY(k)/8.88+.5)
 const skinRed=red.clone()
-skinRed.bumpScale=.065;skinRed.roughness=.51;skinRed.metalness=.16
+skinRed.bumpScale=.019;skinRed.roughness=.36;skinRed.metalness=.43
 skinRed.map=red.map.clone();skinRed.map.offset.x=j*.18;skinRed.map.needsUpdate=true
 add(shape,0,y,0,1,1,1,skinRed,Math.PI/2)
 
 for(let side of [-1,1]){
-rod(side*4.17,y,0,.018,.64,mat(0x8f2619))
+rod(side*4.17,y,0,.018,.64,mat(0x9cb8d4))
+rod(side*4.01,y,0,.036,.642,orange)
+rod(side*3.93,y,0,.018,.642,steel)
 rod(side*3.38,y,0,.58,.681,dark)
 for(let i of [-1,1])rod(side*3.38+i*.245,y,0,.026,.696,steel)
 }
@@ -78,7 +80,7 @@ for(let i=-2;i<=2;i++){dot(.84*i,-.51,1.16,.239,edge);dot(.84*i,-.51,1.22,.194,g
 for(let k of [-1,1]){
 for(let i=-1;i<=1;i++){
 rod(4.28*k,1.37-(i+1)*1.24,.01,.04,.644,steel)
-for(let l=0;l<3;l++)rod((3.79+.05*l)*k,1.37-(i+1)*1.24,0,.018,.636,mat(0x71100e))
+for(let l=0;l<3;l++)rod((3.79+.05*l)*k,1.37-(i+1)*1.24,0,.018,.636,mat(0x2c415d))
 }
 for(let j=0;j<4;j++)box(k*(1.9+j*.115),-.15,1.128,.078,.195,.045,steel)
 for(let j=0;j<6;j++)box(k*2.51,.4+.11*j,1.115,.075,.026,.02,gold)
@@ -101,7 +103,7 @@ for(let side of [-1,1]){
 }
 const leads=[]
 const toneColors=[0xbf1711,0xf0a304,0xe0dacf,0x1267cc,0x15963b]
-const brass=mat(0xe3a569,.74,.26),gun=mat(0x48444a,.66,.32)
+const brass=mat(0xe3a569,.74,.26),gun=mat(0x36465c,.66,.32)
 const V=(x,y,z)=>new T.Vector3(x,y,z)
 function part(group,shape,m,x,y,z){
  const obj=new T.Mesh(shape,m);obj.position.set(x,y,z);group.add(obj);return obj
@@ -151,7 +153,7 @@ for(let side of [-1,1]){
  for(let j of [0,1])box(side*2.19,.65+.51*j,1.28,.25,.074,.045,j===1?orange:cyan)
  for(let j of [-1,1])dot(side*1.77,.82+j*.702,1.33,.052,steel)
 }
-const lamp=new T.PointLight(0xff3a0c,1.4,3.1);lamp.position.set(.2,.72,1.96);s.add(lamp)
+const lamp=new T.PointLight(0xff5020,.85,3.1);lamp.position.set(.2,.72,1.96);s.add(lamp)
 
 const flash=new T.PointLight(0xff7822,0,10);flash.position.set(0,0,3);s.add(flash)
 

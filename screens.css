@@ -691,3 +691,14 @@ body #panel#panel[open][data-view] .snowfall{z-index:0}
 .bxActions button:last-child{flex:1}
 .bxManual{padding-bottom:96px}
 #panel .bxManual svg text{stroke:none;font:600 14px system-ui}
+body main .identity-shell .transfers button[data-page] .moneyMark{
+ width:38px;height:38px;padding:8px;box-sizing:border-box;border-radius:50%;stroke-width:1.5;stroke:currentColor;fill:none;
+ background:linear-gradient(145deg,#d5ecff21,#8ecbff06);box-shadow:inset 0 1px 1px #d3eeff42,inset 0 -1px 1px #06173040;
+ color:#d4eaff;border:0;filter:none
+}
+body main .identity-shell .transfers button[data-page]:first-child .moneyMark{color:#ffc69b;background:linear-gradient(145deg,#ffbb8929,#ee975309);box-shadow:inset 0 1px 1px #ffcca94a,inset 0 -1px 1px #06173040}
+body main .identity-shell .transfers button[data-page]{background:none;gap:5px;font-size:11px;letter-spacing:.12px;font-weight:500;color:#e4edf8}
+body main .identity-shell .transfers button:active .moneyMark{transform:scale(.93)}
+body main #pulseRail{height:6px;border-radius:4px;background:#bad8ff21;box-shadow:none;mask:linear-gradient(90deg,#000 calc(100% - 3px),transparent 0) 0 0 / calc(100% / 15) 100%}
+body main #pulseRail i{background:linear-gradient(90deg,#78b4dc,#d9efff);box-shadow:inset 0 1px #ffffff59;border-radius:3px}
+body main #pulseRail:is([data-left="1"],[data-left="2"],[data-left="3"],[data-left="4"],[data-left="5"]) i{background:linear-gradient(90deg,#ff9d60,#ffdbac)}
