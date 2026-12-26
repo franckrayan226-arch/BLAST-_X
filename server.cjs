@@ -216,6 +216,7 @@ async function settleDue(existing){
  for(const r of rows.rows)await services(c).state(r.name)
  })}catch(e){if(existing)throw e;console.error(e.code)}finally{busy=false}
 }
+const live=url?require('./live.cjs')(pool,transaction,services,origin):null
 if(!hosted)setInterval(()=>settleDue(),1000)
 return async(req,res)=>{
  res.setHeader('Cache-Control','no-store')
@@ -224,6 +225,7 @@ return async(req,res)=>{
  const send=(obj,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(obj))}
  try{
  if(req.headers.host!==new URL(origin()).host||req.url.startsWith('/admin'))return send({},404)
+ if(live&&(req.url==='/state'||req.url==='/choice'))return await live(req,res,send)
  let reply,out=[]
  await transaction(c=>services(c,out).handle(req,res,(obj,status)=>{reply=[obj,status]}))
  if(out.length)await alerts.deliver(pool,out[0])
@@ -236,4 +238,4 @@ module.exports=async(req,res)=>{
  try{init??=main();const handler=await init;await handler(req,res)}
  catch{res.writeHead(503);res.end('Service indisponible')}
 }
-if(require.main===module)main().then(handler=>http.createServer(handler).listen(port,'127.0.0.1',()=>console.log('ready',port))).catch(e=>{console.error(e.message);process.exit(1)})
+if(require.main===module)main().then(handler=>http.createServer(handler).listen(port,'127.0.0.1',4096,()=>console.log('ready',port))).catch(e=>{console.error(e.message);process.exit(1)})
