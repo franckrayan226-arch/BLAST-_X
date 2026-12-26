@@ -199,7 +199,8 @@ let a=await state(user.name)
 let history=(await query('SELECT cycle,wire,stake,pay,balance,refunded FROM rounds LEFT JOIN bx_pools USING(cycle) WHERE name=$1 ORDER BY cycle DESC LIMIT 100',user.name))
 let summary=(await one('SELECT count(*) games,coalesce(sum(pay-stake),0) net,coalesce(sum(stake),0) volume FROM rounds WHERE name=$1',user.name))
 let invited=(await one('SELECT count(*) n FROM invites WHERE inviter=$1',user.name)).n
-return send({requests:await query('SELECT * FROM requests WHERE name=$1 ORDER BY id DESC LIMIT 100',user.name),history,summary,invited,balance:a.balance,until:a.until})
+const referral=await one('SELECT count(*) entries,coalesce(sum(base_fee),0) fees FROM bx_referrals WHERE partner=$1',user.name)
+return send({referral,requests:await query('SELECT * FROM requests WHERE name=$1 ORDER BY id DESC LIMIT 100',user.name),history,summary,invited,balance:a.balance,until:a.until})
 }
 if(!file)file=new Map([['/push.js','push.js'],['/game','game.html'],['/scene.js','scene.js'],['/plumes.png','plumes.png'],['/rounded.js','rounded.js'],['/cut.wav','cut.wav'],['/screens.js','screens.js'],['/screens.css','screens.css'],['/boom.wav','boom.wav'],['/three.module.min.js','three.module.min.js'],['/three.core.min.js','three.core.min.js']]).get(route)
 if(!file)return send({},404)

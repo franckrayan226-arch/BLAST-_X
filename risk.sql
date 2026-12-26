@@ -1,3 +1,9 @@
+CREATE TABLE IF NOT EXISTS bx_referrals(
+ cycle integer NOT NULL,player text NOT NULL,partner text NOT NULL REFERENCES users(name),
+ base_fee integer NOT NULL CHECK(base_fee>0),
+ PRIMARY KEY(player,cycle),FOREIGN KEY(player,cycle) REFERENCES rounds(name,cycle),CHECK(player<>partner)
+);
+CREATE INDEX IF NOT EXISTS bx_partner ON bx_referrals(partner,cycle);
 CREATE TABLE IF NOT EXISTS bx_limits(bucket text primary key, hits int not null, expires timestamptz not null);
 CREATE INDEX IF NOT EXISTS bx_limits_expiry ON bx_limits(expires);
 CREATE INDEX IF NOT EXISTS bx_due ON users(cycle,name) WHERE wire>=0 and pay<0;

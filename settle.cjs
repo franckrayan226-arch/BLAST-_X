@@ -24,6 +24,10 @@ module.exports=async function settle(c,now,cycle){
  SELECT $4,'Moteur',$5,name,concat('Cycle ',cycle,' · Mise ',stake,' · Versé ',pay) FROM ledger`,
  [rows.map(r=>r.name),amounts,cycle,now,refund?'Mise remboursée':'Partie réglée'])
  if((result.rowCount??result.affectedRows)!==rows.length)throw Error('Règlement incomplet')
+ // Measure eligible fees only. A future rate needs separate, prospective activation.
+ if(!refund)await c.query(`INSERT INTO bx_referrals(cycle,player,partner,base_fee)
+ SELECT r.cycle,r.name,i.inviter,r.stake/5 FROM rounds r JOIN invites i USING(name)
+ WHERE r.cycle=$1 AND r.name=ANY($2::text[])`,[cycle,rows.map(r=>r.name)])
  return rows.length
 }
 
