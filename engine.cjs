@@ -1,5 +1,5 @@
 function selection(body,now,balance,until){
- if(body.model!=='pool-v2')return 'Nouvelles règles, recharge la page'
+ if(body.model!=='pool-v3')return 'Nouvelles règles, recharge la page'
  const {wire,stake,cycle}=body
  if(until>now)return 'Pause en cours'
  if(cycle!==Math.floor(now/24000)||now%24000>=15000)return 'Sélection terminée'

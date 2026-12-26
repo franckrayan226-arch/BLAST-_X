@@ -33,15 +33,32 @@ async function api(p,b){
  assert(r.error);assert.equal(r.pending,scenario==='9')
  assert.equal((await api('/state')).balance,50000)
  }
+ const history=await api('/history')
+ const waiting=history.pending.find(x=>x.status==='PENDING')
+ assert(waiting)
+ const resumed=await api('/request',{ref:waiting.ref,resume:true,provider:b.provider})
+ assert(resumed.pending)
+ const key=process.env.SASPAY_WEBHOOK_SECRET=crypto.randomUUID()
+ const id=[...ids].find(x=>x[1]==='9')[0]
+ ids.set(id,'0')
+ const payload=JSON.stringify({event:'transaction.success',data:{id}})
+ const hook=async (age,invalid=false)=>{
+ const ts=String(Math.floor(Date.now()/1000)-age)
+ const sig=require('crypto').createHmac('sha256',key).update(ts+'.'+payload).digest('hex')
+ return (await native(local+'/sas-webhook',{method:'POST',headers:{'x-webhook-timestamp':ts,'x-webhook-signature':sig},body:payload+(invalid?' ':'')})).status
+ }
+ assert.equal(await hook(400),401);assert.equal(await hook(0,true),401)
+ assert.deepEqual(await Promise.all([hook(0),hook(0)]),[200,200])
+ assert.equal((await api('/state')).balance,51000)
  const req={...b,scenario:'0',ref:crypto.randomUUID()}
  const first=await api('/request',req);assert(first.id)
  assert.equal((await api('/request',req)).id,first.id)
- assert.equal((await api('/state')).balance,51000)
+ assert.equal((await api('/state')).balance,52000)
  assert((await api('/request',{...req,kind:'Retrait',network:'orange_bf',ref:crypto.randomUUID()})).id)
- assert.equal((await api('/state')).balance,50000)
+ assert.equal((await api('/state')).balance,51000)
  assert.equal(calls,5)
- assert.equal((await api('/history')).requests.length,2)
+ assert.equal((await api('/history')).requests.length,3)
  process.env.SASPAY_TEST_KEY='sk_live_fixture'
  assert(!require('./saspay.cjs').enabled(name))
  console.log('OK sandbox mock')
-})().then(()=>process.exit(0),e=>{console.error(e);process.exit(1)})
+})().then(()=>server.close(),e=>{console.error(e);process.exit(1)})

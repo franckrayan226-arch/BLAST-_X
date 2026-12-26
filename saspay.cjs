@@ -10,7 +10,7 @@ async function run({name,kind,amount,ref,network,scenario},prior,request=fetch){
  const headers={Authorization:'Bearer '+key(),'Content-Type':'application/json'}
  async function api(path,body){
  const response=await request(base+path,{...(deposit?{}:require('./fixie.cjs').payoutOptions()),method:body?'POST':'GET',headers,redirect:'error',signal:AbortSignal.timeout(4000),body:body&&JSON.stringify(body)})
- if(!response.ok)throw Error('SasPay indisponible')
+ if(!response.ok)throw Object.assign(Error('SasPay indisponible'),{rejected:!!body&&[400,403,422].includes(response.status)})
  const json=await response.json()
  if(json.success!==true||!json.data)throw Error('Réponse invalide')
  return json.data

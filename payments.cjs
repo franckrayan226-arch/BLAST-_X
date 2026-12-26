@@ -1,0 +1,73 @@
+const crypto=require('node:crypto'),sas=require('./saspay.cjs')
+const validRef=s=>typeof s==='string'&&/^[a-f0-9-]{36}$/.test(s)
+const pending={pending:true,error:'Confirmation en attente. Reprends cette opération dans le portefeuille.'}
+async function prepare(one,name,b){
+ if(!sas.enabled(name)||!validRef(b.ref))return {error:'Test non autorisé'}
+ const u=await one('SELECT balance,held,wire,pay FROM users WHERE name=$1 FOR UPDATE',name)
+ const prior=await one('SELECT params FROM bx_sas_tests WHERE name=$1 AND ref=$2',name,b.ref)
+ const params=JSON.stringify([b.kind,b.amount,b.network,b.scenario])
+ if(prior){
+ if(!b.resume&&prior.params!==params)return {error:'Référence utilisée.'}
+ }else{
+ if(b.resume||!['Dépôt','Retrait'].includes(b.kind)||!Number.isInteger(b.amount)||b.amount<500||b.amount>50000||!['moov_bf','orange_bf'].includes(b.network)||!['0','1','2','9'].includes(b.scenario))return {error:'Montant de test entre 500 et 50 000 F et réseau requis.'}
+ if(await one('SELECT id FROM requests WHERE name=$1 AND ref=$2',name,b.ref))return {error:'Référence utilisée.'}
+ const hold=b.kind==='Retrait'?b.amount:0
+ if(hold&&(u.balance-u.held<hold||u.wire>=0&&u.pay<0))return {error:'Partie en cours ou solde disponible insuffisant.'}
+ if(hold)await one('UPDATE users SET held=held+$2 WHERE name=$1 RETURNING name',name,hold)
+ await one("INSERT INTO bx_sas_tests(name,ref,params,status,reserved) VALUES($1,$2,$3,'INIT',$4) RETURNING ref",name,b.ref,params,hold)
+ }
+ return {processPayment:{name,ref:b.ref}}
+}
+async function reconcile(c,{name,ref},services){
+ const one=async(q,...a)=>(await c.query(q,a)).rows[0]
+ if(!sas.enabled(name))return {error:'Compte de test non configuré.'}
+ const row=await one('SELECT *,created<now()-interval \'1 hour\' stale FROM bx_sas_tests WHERE name=$1 AND ref=$2 FOR UPDATE',name,ref)
+ if(!row)return {error:'Référence inconnue.'}
+ const [kind,amount,network,scenario]=JSON.parse(row.params)
+ const b={name,ref,kind,amount,network,scenario,provider:'SasPay sandbox'}
+ let status=row.status
+ if(['INIT','PENDING'].includes(status)){
+ if(!row.external_id&&row.stale)return {error:'Vérification manuelle nécessaire.'}
+ let result
+ try{result=await sas.run(b,row.external_id)}catch(e){
+ if(e.rejected&&!row.external_id)result={status:'FAILED',id:null}
+ else return pending
+ }
+ status=result.status
+ await one('UPDATE bx_sas_tests SET external_id=$3,status=$4,checked=now() WHERE name=$1 AND ref=$2 RETURNING ref',name,ref,result.id,status)
+ }
+ if(status==='PENDING')return pending
+ if(status==='MISMATCH')return {pending:false,error:'Écart SasPay à contrôler.'}
+ if(row.reserved){
+ await one('UPDATE users SET held=held-$2 WHERE name=$1 RETURNING name',name,row.reserved)
+ await one('UPDATE bx_sas_tests SET reserved=0 WHERE name=$1 AND ref=$2 RETURNING ref',name,ref)
+ }
+ if(status!=='SUCCESS')return {error:'Opération refusée. Solde inchangé.',pending:false}
+ const r=await services.transfer(name,b)
+ if(r.error&&row.reserved)throw Error('Règlement différé')
+ return r
+}
+function valid(raw,h,secret){
+ const t=h['x-webhook-timestamp'],sig=h['x-webhook-signature']
+ if(!secret||!/^\d{10}$/.test(t)||Math.abs(Date.now()/1000-Number(t))>300||!/^[a-f0-9]{64}$/.test(sig))return false
+ const mac=crypto.createHmac('sha256',secret).update(t+'.').update(raw).digest()
+ return crypto.timingSafeEqual(mac,Buffer.from(sig,'hex'))
+}
+async function webhook(req,send,pool,processPayment){
+ if(req.method!=='POST'||!process.env.SASPAY_WEBHOOK_SECRET)return send({},403)
+ const chunks=[];let size=0
+ for await(const part of req){size+=part.length;if(size>65536)return send({},413);chunks.push(Buffer.from(part))}
+ const raw=Buffer.concat(chunks)
+ if(!valid(raw,req.headers,process.env.SASPAY_WEBHOOK_SECRET))return send({},401)
+ const body=JSON.parse(raw.toString())
+ if(body.event==='webhook.test')return send({ok:true})
+ if(!/^(transaction|settlement)\./.test(body.event))return send({ok:true})
+ const id=body.data?.id
+ const rows=validRef(id)?(await pool.query('SELECT name,ref FROM bx_sas_tests WHERE external_id=$1 AND status=$2',[id,'PENDING'])).rows:[]
+ if(!rows.length&&body.event.startsWith('settlement.')){
+ rows.push(...(await pool.query("SELECT name,ref FROM bx_sas_tests WHERE status='PENDING' AND params::jsonb->>0='Retrait' ORDER BY checked NULLS FIRST LIMIT 2")).rows)
+ }
+ for(const row of rows)await processPayment(row)
+ return send({ok:true})
+}
+module.exports={prepare,reconcile,webhook,valid}

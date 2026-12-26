@@ -1,10 +1,12 @@
 const fs=require('fs'),crypto=require('crypto'),http=require('http'),path=require('path'),derive=require('util').promisify(crypto.scrypt)
 const port=Number(process.env.PORT||4386), host='127.0.0.1:'+port
+const payments=require('./payments.cjs')
 const sas=require('./saspay.cjs')
 const alerts=require('./alerts.cjs')
 const hosted=!!process.env.VERCEL
 const origin=()=>process.env.PUBLIC_ORIGIN||(fs.existsSync('.origin')?fs.readFileSync('.origin','utf8').trim():'http://'+host)
 const secure=()=>origin().startsWith('https:')?'; Secure':''
+const settle=require('./settle.cjs')
 async function main(){
 const url=process.env.DATABASE_URL
 if(hosted&&(!url||!/^https:\/\/[^/]+$/.test(process.env.PUBLIC_ORIGIN||'')))throw Error('Configuration privée manquante')
@@ -30,7 +32,7 @@ async function transfer(n,b){
  const u=await state(n)
  const prev=await one('SELECT * FROM requests WHERE name=$1 AND ref=$2',n,b.ref)
  if(prev)return prev.amount===b.amount&&prev.kind===b.kind&&prev.provider===b.provider?{id:prev.id}:{error:'Référence utilisée'}
- if(b.kind==='Retrait'&&(u.balance<b.amount||u.wire>=0&&u.pay<0))return {error:'Partie en cours ou solde insuffisant'}
+ if(b.kind==='Retrait'&&(u.balance-u.held<b.amount||(b.provider!=='SasPay sandbox'&&u.wire>=0&&u.pay<0)))return {error:'Partie en cours ou solde insuffisant'}
  if(!Number.isSafeInteger(u.balance+b.amount))return {error:'Limite de solde'}
  const now=Date.now()
  const r=await one('INSERT INTO requests(name,ref,kind,amount,provider,created,reviewed) VALUES($1,$2,$3,$4,$5,$6,$6) RETURNING id',n,b.ref,b.kind,b.amount,b.provider,now)
@@ -53,14 +55,13 @@ async function standings(name) {
  const net=await leaders('SUM'),best=await leaders('MAX')
  return {joined,net:net.list,best:best.list,ranks:{net:net.mine,best:best.mine}}
 }
-const settle=require('./settle.cjs')
 const {selection}=require('./engine.cjs')
 const newSalt=()=>'v2:'+rand()
 const key=(pw,salt)=>derive(pw,salt,64,salt.startsWith('v2:')?{N:32768,r:8,p:3,maxmem:67108864}:{})
 const resetError={error:'Pseudo ou code de secours incorrect.'}
 const paused=async name=>(await one('SELECT until FROM pauses WHERE name=$1',name))?.until||0
 const rand=()=>crypto.randomBytes(32).toString('hex'), digest=s=>crypto.createHash('sha256').update(s).digest('hex')
-const read=async name=>(await one('SELECT name,balance,cycle,wire,stake,pay FROM users WHERE lower(name)=lower($1) FOR UPDATE',name))
+const read=async name=>(await one('SELECT name,balance,held,cycle,wire,stake,pay FROM users WHERE lower(name)=lower($1) FOR UPDATE',name))
 async function state(name,body){
 const pending=await one('SELECT cycle FROM users WHERE name=$1 AND wire>=0 AND pay<0',name)
 if(pending)await settle(client,Date.now(),pending.cycle)
@@ -73,7 +74,7 @@ let error=''
 if(body){
 let {wire,stake}=body
 const until=await paused(name)
-error=cycle!==lockedCycle?"Sélection terminée":selection(body,now,u.balance,until)
+error=cycle!==lockedCycle?"Sélection terminée":selection(body,now,u.balance-u.held,until)
 if(!error){
  await query('UPDATE users SET pool_cycle=$1 WHERE name=$2',cycle,name)
  Object.assign(u,{wire,stake:wire===-1?0:stake})
@@ -82,7 +83,7 @@ if(!error){
 ;(await query('UPDATE users SET balance=$1,cycle=$2,wire=$3,stake=$4,pay=$5 WHERE name=$6',u.balance,u.cycle,u.wire,u.stake,u.pay,u.name))
 return {...u,noticeId:(await one('SELECT max(id) id FROM inbox WHERE name=$1',name)).id||0,now,error,until:await paused(name)}
 }
-return {state,async handle(req,res,send){
+return {state,transfer,async handle(req,res,send){
 const go=url=>{res.writeHead(303,{Location:url});res.end()}
 res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
 
@@ -128,18 +129,9 @@ if(route==='/request'&&user&&body){
  const name=user.name
  if(!sas.enabled(name))return send({},403)
  if(await require('./limits.cjs')(client.query.bind(client),req,'sandbox|'+name,8))return send({error:'Réessaie dans une minute.'})
- if(!(await one('select pg_try_advisory_xact_lock(99,hashtext($1)) ok',name)).ok)return send({error:'Test déjà en cours.'})
- const params=JSON.stringify([body.kind,body.amount,body.network,body.scenario])
- const prev=await one('select * from bx_sas_tests where name=$1 and ref=$2',name,body.ref)
- if(prev&&prev.params!==params)return send({error:'Référence utilisée.'})
- let result=prev
- if(!prev||prev.status==='PENDING'){
- try{result=await sas.run({...body,name},prev?.external_id)}
- catch{return send({error:'Test SasPay non confirmé. Aucun mouvement de solde.'})}
- await query('insert into bx_sas_tests values($1,$2,$3,$4,$5) on conflict(name,ref) do update set status=excluded.status',name,body.ref,params,result.id,result.status)
+ return send(await payments.prepare(one,name,body))
  }
- if(result.status!=='SUCCESS')return send({pending:result.status==='PENDING',error:result.status==='PENDING'?'En attente de confirmation SasPay.':'Test refusé ou incohérent. Solde inchangé.'})
- }
+ if(!['SaaS Pay','Lomopay'].includes(body.provider)||typeof body.ref!=='string'||await one('SELECT ref FROM bx_sas_tests WHERE name=$1 AND ref=$2',user.name,body.ref))return send({error:'Référence indisponible.'})
  return send(await transfer(user.name,body))
 }
 if(['/login','/register','/recover','/backup'].includes(route)){
@@ -235,11 +227,12 @@ if(route==='/portrait')return send((await one('SELECT face FROM portraits WHERE 
 if(route==='/ranking')return send(await standings(user.name))
 if(route==='/history'){
 let a=await state(user.name)
-let history=(await query('SELECT cycle,wire,stake,pay,balance,refunded FROM rounds LEFT JOIN bx_pools USING(cycle) WHERE name=$1 ORDER BY cycle DESC LIMIT 100',user.name))
+let history=(await query('SELECT cycle,wire,stake,pay,balance,refunded,solo FROM rounds LEFT JOIN bx_admin_cycles USING(cycle) WHERE name=$1 ORDER BY cycle DESC LIMIT 100',user.name))
 let summary=(await one('SELECT count(*) games,coalesce(sum(pay-stake),0) net,coalesce(sum(stake),0) volume FROM rounds WHERE name=$1',user.name))
 let invited=(await one('SELECT count(*) n FROM invites WHERE inviter=$1',user.name)).n
 const referral=await one('SELECT count(*) entries,coalesce(sum(base_fee),0) fees FROM bx_referrals WHERE partner=$1',user.name)
-return send({sasTest:sas.enabled(user.name),referral,requests:await query('SELECT * FROM requests WHERE name=$1 ORDER BY id DESC LIMIT 100',user.name),history,summary,invited,balance:a.balance,until:a.until})
+const pending=await query("SELECT ref,params,status FROM bx_sas_tests t WHERE name=$1 AND (status IN ('INIT','PENDING','MISMATCH') OR (status='SUCCESS' AND NOT EXISTS(SELECT 1 FROM requests r WHERE r.name=t.name AND r.ref=t.ref))) ORDER BY created DESC LIMIT 20",user.name)
+return send({pending,held:a.held,sasTest:sas.enabled(user.name),referral,requests:await query('SELECT * FROM requests WHERE name=$1 ORDER BY id DESC LIMIT 100',user.name),history,summary,invited,balance:a.balance,until:a.until})
 }
 if(!file)file=new Map([['/push.js','push.js'],['/game','game.html'],['/scene.js','scene.js'],['/plumes.png','plumes.png'],['/rounded.js','rounded.js'],['/cut.wav','cut.wav'],['/screens.js','screens.js'],['/screens.css','screens.css'],['/boom.wav','boom.wav'],['/three.module.min.js','three.module.min.js'],['/three.core.min.js','three.core.min.js']]).get(route)
 if(!file)return send({},404)
@@ -265,9 +258,17 @@ return async(req,res)=>{
  const send=(obj,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(obj))}
  try{
  if(req.headers.host!==new URL(origin()).host||req.url.startsWith('/admin'))return send({},404)
+ const processPayment=async job=>{
+ const events=[]
+ const result=await transaction(c=>payments.reconcile(c,job,services(c,events)))
+ if(events.length)await alerts.deliver(pool,events[0])
+ return result
+ }
+ if(req.url==='/sas-webhook')return await payments.webhook(req,send,pool,processPayment)
  if(live&&(req.url==='/state'||req.url==='/choice'))return await live(req,res,send)
  let reply,out=[]
  await transaction(c=>services(c,out).handle(req,res,(obj,status)=>{reply=[obj,status]}))
+ if(reply?.[0]?.processPayment)return send(await processPayment(reply[0].processPayment))
  if(out.length){
  const delivery=await alerts.deliver(pool,out[0])
  if(out[0].device&&reply)Object.assign(reply[0],{delivery,testId:out[0].id})

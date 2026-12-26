@@ -16,7 +16,7 @@ module.exports=function live(pool,transaction,services,origin){
  }
  async function processBatch(c){
  if(writing)await c.query('SELECT pg_advisory_xact_lock_shared($1::bigint)',[cycle])
- const {rows}=await c.query(`SELECT s.token,u.name,u.balance,u.cycle,u.wire,u.stake,u.pay,
+ const {rows}=await c.query(`SELECT s.token,u.name,u.balance,u.held,u.cycle,u.wire,u.stake,u.pay,
  b.name IS NOT NULL blocked,coalesce(p.until,0) as until,
  coalesce((SELECT max(id) FROM inbox WHERE name=u.name),0) as notice
  FROM sessions s JOIN users u ON u.name=s.name
@@ -42,7 +42,7 @@ module.exports=function live(pool,transaction,services,origin){
  }
  let error=''
  if(i.body){
- error=selection(i.body,i.received,u.balance,u.until)
+ error=selection(i.body,i.received,u.balance-r.held,u.until)
  if(u.cycle!==i.body.cycle||Date.now()>=cycle*24000+20000||u.pay>=0)error='Sélection terminée'
  if(!error){
  Object.assign(u,{wire:i.body.wire,stake:i.body.wire===-1?0:i.body.stake})

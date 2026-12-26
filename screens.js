@@ -40,8 +40,8 @@ const art={}
 for(const [k,v] of Object.entries(artPaths))art[k]=artUri('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="#dd814e" stroke="#ffaf77" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">'+v+'</svg>')
 
 function transactionMark(k){
- const plus=k==='deposit'
- return '<svg class="moneyMark" aria-hidden="true" viewBox="0 0 28 28"><path d="M13.5 21H6a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3h15a3 3 0 0 1 3 3v4"/><path d="M3 10.5h21M7 16h3.5"/><circle cx="20.5" cy="19.5" r="5.5"/><path class="sign" d="M18 19.5h5'+(plus?'m-2.5-2.5v5':'')+'"/></svg>'
+ const incoming=k==='deposit'
+ return '<svg class="moneyMark" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 14v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3" opacity=".68"/><path d="'+(incoming?'M12 3v12m-4.5-4.5L12 15l4.5-4.5':'M12 15V3m-4.5 4.5L12 3l4.5 4.5')+'"/></svg>'
 }
 const icon=k=>k==='deposit'||k==='withdraw'?transactionMark(k):art[k]?artImg(art[k]):lineIcon(k)
 const lineIcon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[k]+'"/></svg>'
@@ -258,7 +258,7 @@ if(k==='faces'){
  if(k==='fail'||k==='ok'){if(selected>=0||previewing){page('prefs');return}panel.close();preview(k==='ok');return}
  if(k.startsWith('detail')){
  let r=records[+k.slice(6)];if(!r)return
- header('Détail de la partie','<div class="card"><small>'+date(24000*r.cycle+20000)+'</small><div class="sum">'+amountNet(r.pay-r.stake)+'</div>'+(r.refunded?'Manche remboursée':r.pay===r.stake?'Solde inchangé':r.pay>r.stake?'Désamorçage réussi':'Bouclier activé')+'</div><h3>Décompte</h3>'+stack(item('Fil choisi',names[r.wire])+item('Mise',fmt(r.stake))+item('Montant reçu',fmt(r.pay))+item('Solde après la partie',visibleSum(r.balance)+' F'))+'<p>Les montants incluent la restitution éventuelle de la mise.</p>','history');return
+ header('Détail de la partie','<div class="card"><small>'+date(24000*r.cycle+20000)+'</small><div class="sum">'+amountNet(r.pay-r.stake)+'</div>'+(r.solo?'Partie solo':r.refunded?'Manche remboursée':r.pay===r.stake?'Solde inchangé':r.pay>r.stake?'Désamorçage réussi':'Bouclier activé')+'</div><h3>Décompte</h3>'+stack(item('Fil choisi',names[r.wire])+item('Mise',fmt(r.stake))+item('Montant reçu',fmt(r.pay))+item('Solde après la partie',visibleSum(r.balance)+' F'))+'<p>Les montants incluent la restitution éventuelle de la mise.</p>','history');return
  }
  header('Chargement…','')
  let a
@@ -266,7 +266,30 @@ if(k==='faces'){
  if(id!==ticket)return
  records=a.history
  if(k==='cash'){
- header('Portefeuille','<div class="card funds"><div class="fundTitle">'+icon('cash')+'Solde disponible<button id="privacy" aria-label="Masquer le solde"><svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div><div class="sum"><span id="amount">'+visibleSum(a.balance)+'</span> <em>FCFA</em></div><div class="pair">'+btn(icon('deposit')+'Dépôt','deposit')+btn(icon('withdraw')+'Retrait','withdraw','secondary')+'</div></div><p>Crédits de test · Aucun transfert d’argent réel.</p><h3>Activité de jeu</h3><button class="stats" data-page="history"><span>Parties<b>'+a.summary.games+'</b></span><span>Total misé<b>'+fmt(a.summary.volume)+'</b></span><span>Bilan net'+amountNet(a.summary.net)+'</span></button><h3>Derniers mouvements</h3>'+stack((records.length?logRows(records.slice(0,4)):'<div class="empty">'+icon('history')+'Tes résultats apparaîtront ici après ta première partie.</div>')+link('history','Tout consulter')))
+ header('Portefeuille','<div class="card funds"><div class="fundTitle">'+icon('cash')+'Solde disponible<button id="privacy" aria-label="Masquer le solde"><svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div><div class="sum"><span id="amount">'+visibleSum(a.balance-(a.held||0))+'</span> <em>FCFA</em></div><div class="pair">'+btn(icon('deposit')+'Dépôt','deposit')+btn(icon('withdraw')+'Retrait','withdraw','secondary')+'</div></div><p>Crédits de test · Aucun transfert d’argent réel.</p><h3>Activité de jeu</h3><button class="stats" data-page="history"><span>Parties<b>'+a.summary.games+'</b></span><span>Total misé<b>'+fmt(a.summary.volume)+'</b></span><span>Bilan net'+amountNet(a.summary.net)+'</span></button><h3>Derniers mouvements</h3>'+stack((records.length?logRows(records.slice(0,4)):'<div class="empty">'+icon('history')+'Tes résultats apparaîtront ici après ta première partie.</div>')+link('history','Tout consulter')))
+ if(a.pending?.length){
+ const waiting=document.createElement('section')
+ waiting.innerHTML='<h3>Suivi SasPay</h3>'
+ for(const t of a.pending){
+ const [kind,amount]=JSON.parse(t.params)
+ const button=document.createElement('button')
+ button.className='secondary'
+ button.textContent=kind+' · '+fmt(amount)+(t.status==='MISMATCH'?' · Écart à contrôler':' · Vérifier')
+ button.disabled=t.status==='MISMATCH'
+ button.onclick=async()=>{
+ button.disabled=true
+ try{
+ const r=await api('/request',{ref:t.ref,provider:'SasPay sandbox',resume:true})
+ if(id!==ticket)return
+ if(r.pending){button.textContent=kind+' · '+fmt(amount)+' · Toujours en attente';button.disabled=false}
+ else if(r.error){button.textContent=r.error;button.disabled=false}else page('cash')
+ }catch{button.textContent='Réessayer';button.disabled=false}
+ }
+ waiting.append(button)
+ if(t.status==='PENDING'&&waiting.children.length===1)setTimeout(()=>{if(id===ticket&&!button.disabled)button.click()},900)
+ }
+ sheet.querySelector('.funds').after(waiting)
+ }
  if(a.requests?.length){
  const section=document.createElement('section')
  section.innerHTML='<h3>Demandes de test</h3>'+stack(a.requests.map(t=>'<div class="item"><span>'+t.kind+' · n° '+t.id+'<div class="hint">'+date(t.created)+' · '+t.status+'</div></span><b>'+fmt(t.amount)+'</b></div>').join(''))
@@ -275,8 +298,8 @@ if(k==='faces'){
  bindEye($('privacy'))
  }else if(k==='deposit'||k==='withdraw'){
  const dep=k==='deposit',label=dep?'Dépôt':'Retrait'
- const limit=dep?10000000:a.balance
- header(label,`<form id="transfer"><div class="card send"><div class="available">${icon('cash')} Solde disponible <b>${visibleSum(a.balance)} FCFA</b></div>
+ const limit=dep?10000000:a.balance-(a.held||0)
+ header(label,`<form id="transfer"><div class="card send"><div class="available">${icon('cash')} Solde disponible <b>${visibleSum(a.balance-(a.held||0))} FCFA</b></div>
  <label for="sum">${dep?'Montant à déposer':'Montant à retirer'}</label><div class="number"><input id="sum" type="number" inputmode="numeric" min="1" max="${limit}" required value="${limit?Math.min(1000,limit):''}" placeholder="0"><em>FCFA</em></div>
  <div class="quick">${[1000,2500,5000,10000].map(n=>'<button type="button" data-value="'+n+'" '+(n>limit?'disabled':'')+'>'+money(n)+'</button>').join('')}</div></div>
  <h3>${dep?'Mode de dépôt':'Mode de retrait'}</h3><div class="stack" id="provider">${(a.sasTest?['SasPay sandbox','Lomopay']:['SaaS Pay','Lomopay']).map((n,i)=>'<label><span>' +n[0]+'</span>'+(n==='SaaS Pay'?'SasPay · simulation':n)+'<input name="network" type="radio" value="'+n+'" '+(i?'':'checked')+'></label>').join('')}</div>

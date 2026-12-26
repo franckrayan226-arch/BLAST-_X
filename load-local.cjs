@@ -21,7 +21,7 @@ async function send(u,kind){
  const req=http.request({agent:u.agent,hostname:'127.0.0.1',port:4530,path:choice?'/choice':'/state',method:choice?'POST':'GET',headers:{cookie:'bx4='+u.token,origin,'content-type':'application/json'}},r=>{
  let s='';r.on('data',d=>s+=d);r.on('end',()=>{try{if(r.statusCode!==200)throw Error('HTTP '+r.statusCode);resolve(JSON.parse(s))}catch(e){reject(e)}})})
  req.on('error',reject);req.setTimeout(45000,()=>req.destroy(Error('timeout')))
- req.end(choice?JSON.stringify({model:'pool-v2',cycle,wire:u.wire,stake:u.stake}):undefined)
+ req.end(choice?JSON.stringify({model:'pool-v3',cycle,wire:u.wire,stake:u.stake}):undefined)
  })
  if(data.error){if(data.error==='SÃƒÂ©lection terminÃƒÂ©e')closed++;else throw Error(data.error)}
  else if(choice){if(data.stake!==u.stake||data.wire!==u.wire)throw Error('choice mismatch');accepted++;u.ok=true}
