@@ -289,6 +289,7 @@ if(!a.ok)throw Error()
 return a.json()
 }
 let recent=-1
+const resultDelay=Math.random()*0.45
 function apply(a){
  bell.classList.toggle('unread',(a.noticeId||0)>Number(localStorage.getItem('seen:'+a.name)||0))
  if(panel.open&&currentView==='inbox'&&bell.classList.contains('unread'))page('inbox')
@@ -298,6 +299,13 @@ recent=a.now
 start=performance.now()-(a.now%24000)
 if(previewing)return
 if(cycle!==a.cycle){
+if(!settled&&selected>=0&&a.previous?.cycle===cycle){
+ const note=document.createElement('div')
+ note.setAttribute('role','status')
+ note.textContent='Manche précédente · '+fmt(a.previous.pay)+' reçus pour '+fmt(a.previous.stake)+' engagés'
+ note.style.cssText='position:fixed;z-index:9999;top:calc(12px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:12px 16px;width:max-content;max-width:88vw;pointer-events:none;background:#101722f2;color:white;border:1px solid #ffffff40;border-radius:18px;font-size:13px;text-align:center'
+ document.body.append(note);setTimeout(()=>note.remove(),4500)
+}
 cycle=a.cycle;cancelAnimationFrame(anim);ctx.clearRect(0,0,800,648);locked=false;board.className='board';scene?.reset();keys.forEach(b=>{b.classList.remove('cut');b.innerHTML=b.dataset.original;b.disabled=false});last=16;settled=false;selected=-1;render();tick()
 }
 if(pausedUntil&&a.until<=Date.now()&&!locked){keys.forEach(k=>k.disabled=false);render()}
@@ -348,7 +356,7 @@ pulseRail.classList.toggle('quiet',reduceFX||fraction===0||fraction>.98)
 if(previewing)return
 if(s!==last){last=s;clock.classList.toggle('hot',s<=4&&s>0);segmentClock('00:'+String(s).padStart(2,'0'))
 if(!closed)soundSecond(s,t+s-15);else silenceTimer()}
-if(t>=24||t>=20&&!settled&&selected>=0||performance.now()-poll>2200){if(performance.now()-poll>180){poll=performance.now();sync()}}
+if(t>=24||t>=20+resultDelay&&!settled&&selected>=0||performance.now()-poll>2200){if(performance.now()-poll>180){poll=performance.now();sync()}}
 if(pausedUntil&&pausedUntil<=Date.now()){pausedUntil=0;if(!locked){keys.forEach(k=>k.disabled=false);render()}}
 if(pausedUntil>Date.now()){
  keys.forEach(b=>b.disabled=true);msg.textContent='Pause de jeu active';$('status').textContent='Fin de la pause le '+new Date(pausedUntil).toLocaleString('fr-FR');return

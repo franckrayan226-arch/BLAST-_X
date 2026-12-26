@@ -53,7 +53,10 @@ module.exports=function live(pool,transaction,services,origin){
  let u=users.get(r.name)
  if(!u){
  u={name:r.name,balance:Number(r.balance),cycle:r.cycle,wire:r.wire,stake:r.stake,pay:r.pay,until:Number(r.until),noticeId:r.notice}
- if(u.cycle<cycle)Object.assign(u,{cycle,wire:-1,stake:0,pay:-1})
+ if(u.cycle<cycle){
+ if(u.pay>=0&&u.cycle===cycle-1)u.previous={cycle:u.cycle,pay:u.pay,stake:u.stake}
+ Object.assign(u,{cycle,wire:-1,stake:0,pay:-1})
+ }
  users.set(r.name,u)
  }
  let error=''
