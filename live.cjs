@@ -6,7 +6,7 @@ module.exports=function live(pool,transaction,services,origin){
  async function batch(items){
  const now=Date.now(),cycle=Math.floor(now/24000)
  const writing=items.some(i=>i.body)
- if(now-lastScan>=200||Math.floor((lastScan-20000)/24000)<Math.floor((now-20000)/24000)){
+ if(now-lastScan>=2000||Math.floor((lastScan-20000)/24000)<Math.floor((now-20000)/24000)){
  let n
  for(let k=0;k<4;k++){
   n=await transaction(c=>settle(c,now))
@@ -82,7 +82,11 @@ module.exports=function live(pool,transaction,services,origin){
  }
  async function drain(){
  while(queue.length){
- const items=queue.splice(0,256)
+ // Keep polling requests out of write transactions and preserve FIFO per class.
+ const writes=[],reads=[]
+ for(const item of queue)(item.body?writes:reads).push(item)
+ const items=writes.length?writes.splice(0,512):reads.splice(0,512)
+ queue=writes.concat(reads)
  try{await batch(items)}catch(e){
  console.error('batch',e.code||e.message)
  for(const i of items)if(!i.res.headersSent)i.send({error:'Réessayer'},503)
