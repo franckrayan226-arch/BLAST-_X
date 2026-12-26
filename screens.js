@@ -292,17 +292,22 @@ if(k==='faces'){
  button.className='secondary'
  button.textContent=kind+' · '+fmt(amount)+(t.status==='MISMATCH'?' · Écart à contrôler':' · Vérifier')
  button.disabled=t.status==='MISMATCH'
+ let round=0,timer
+ function schedule(){
+ clearTimeout(timer)
+ if(round<4)timer=setTimeout(()=>{if(id===ticket&&!button.disabled)button.click()},[3500,8500,16000,30000][round++]+waiting.children.length*400)
+ }
  button.onclick=async()=>{
  button.disabled=true
  try{
  const r=await api('/request',{ref:t.ref,provider:'SasPay sandbox',resume:true})
  if(id!==ticket)return
- if(r.pending){button.textContent=kind+' · '+fmt(amount)+' · Toujours en attente';button.disabled=false}
- else if(r.error){button.textContent=r.error;button.disabled=false}else page('cash')
+ if(r.pending){button.textContent=kind+' · '+fmt(amount)+' · Toujours en attente';button.disabled=false;schedule()}
+ else if(r.error){button.textContent=r.error;button.disabled=false;sync()}else {sync();page('cash')}
  }catch{button.textContent='Réessayer';button.disabled=false}
  }
  waiting.append(button)
- if(t.status==='PENDING'&&waiting.children.length===1)setTimeout(()=>{if(id===ticket&&!button.disabled)button.click()},900)
+ if(t.status==='PENDING'||t.status==='SUCCESS')schedule()
  }
  sheet.querySelector('.funds').after(waiting)
  }
@@ -322,16 +327,33 @@ if(k==='faces'){
  e.preventDefault()
  const amount=+$('sum').value,network=$('transfer').elements.network.value,provider=a.sasTest?'SasPay sandbox':networkName(network)
  const sandbox=provider==='SasPay sandbox'
- header(label+' · Crédits de test',(sandbox?'<label>Scénario<select id="sasCase"><option value="0">Succès</option><option value="1">Échec</option><option value="2">Solde insuffisant</option><option value="9">En attente</option></select></label><p>Sandbox · 500 à 50 000 crédits · numéro fictif</p>':'')+stack(item('Réseau',networkName(network))+item('Montant',fmt(amount))+item('Solde projeté',visibleSum(a.balance+(dep?amount:-amount))+' F'))+'<p id="noticeTx">Le solde de test change après confirmation. Aucun transfert d’argent réel.</p><button id="confirmTx" class="primary">Confirmer la simulation</button>','cash')
+ header(label+' · Crédits de test',(sandbox?'<label>Scénario<select id="sasCase"><option value="0">Succès</option><option value="1">Échec</option><option value="2">Solde insuffisant</option><option value="9">En attente</option></select></label><p>Sandbox · 500 à 50 000 crédits · numéro fictif</p>':'')+stack(item('Réseau',networkName(network))+item('Montant',fmt(amount))+item('Solde projeté',visibleSum(a.balance-(a.held||0)+(dep?amount:-amount))+' F'))+'<p id="noticeTx">Le solde de test change après confirmation. Aucun transfert d’argent réel.</p><button id="confirmTx" class="primary">Confirmer la simulation</button>','cash')
  const ref=crypto.randomUUID();$('confirmTx').onclick=async e=>{
  const button=e.currentTarget;button.disabled=true
  try{
  if(sandbox){$('sasCase').disabled=true}
- const result=await api('/request',{kind:label,amount,provider,ref,network,scenario:$('sasCase')?.value})
+ let result=await api('/request',{kind:label,amount,provider,ref,network,scenario:$('sasCase')?.value})
+ for(const ms of [2500,5000,10000,20000]){
+ if(ticket!==id)return
+ if(!result.pending||!sandbox)break
+ $('noticeTx').textContent='Confirmation SasPay en attente. '+(dep?'':'Montant réservé. ')+'Vérification automatique…'
+ button.textContent='Vérification…'
+ await new Promise(resolve=>setTimeout(resolve,ms))
+ if(ticket!==id)return
+ result=await api('/request',{ref,provider,resume:true})
+ }
  if(ticket!==id)return
  if(result.pending){button.disabled=false;button.textContent='Vérifier le statut'}
- if(result.error){$('noticeTx').textContent=result.error;return}
- sync();header('Opération confirmée','<p>'+label+' de '+fmt(amount)+' en crédits de test · n° '+result.id+'</p>'+btn('Voir le portefeuille','cash'),'cash')
+ if(result.error||!result.id){
+ $('noticeTx').textContent=result.error||'Confirmation indisponible. Consulte le portefeuille.'
+ if(!result.pending){button.textContent='Voir le portefeuille';button.disabled=false;button.onclick=()=>page('cash')}
+ sync();return
+ }
+ const fresh=await api('/history')
+ if(ticket!==id)return
+ if(!fresh.requests.some(t=>t.ref===ref))throw Error('Missing entry')
+ total=fresh.balance-fresh.held;showBalance()
+ header('Opération confirmée','<p>'+label+' de '+fmt(amount)+' en crédits de test · n° '+result.id+'</p><p>Solde disponible · '+visibleSum(total)+' FCFA</p>'+btn('Voir le portefeuille','cash'),'cash')
  }catch{if(ticket===id)$('noticeTx').textContent='Vérifie tes demandes dans le portefeuille avant de recommencer.'}
  }
  }
@@ -353,7 +375,7 @@ if(k==='faces'){
  }
 }
 
-window.addEventListener('ledgerchange',()=>{if(panel.open&&['cash','history'].includes(currentView))page(currentView);if($('accountSum'))queueMicrotask(()=>$('accountSum')&&($('accountSum').textContent=visibleSum(total)+' FCFA'))})
+window.addEventListener('ledgerchange',()=>{if(panel.open&&['cash','history','transactions','profile'].includes(currentView))page(currentView);if($('accountSum'))queueMicrotask(()=>$('accountSum')&&($('accountSum').textContent=visibleSum(total)+' FCFA'))})
 function renderRanking(data,name,id,mode='net'){
  const trophy='<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 5h14v7c0 12-14 12-14 0ZM9 7H4q0 9 6 9m13-9h5q0 9-6 9M16 21v5m-6 1h12M14 11l2-2 2 2-2 2Z"/></svg>'
  const row=(r,i)=>'<div class="rankRow'+(name===r.name?' mine':'')+'"><span class="position">'+r.place+'</span>'+artImg(faces[r.face||0].src,'rankPic')+'<b>'+r.name+'</b><strong>+'+money(r.gain)+' <em>F</em></strong></div>'

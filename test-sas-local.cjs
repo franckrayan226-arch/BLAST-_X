@@ -41,7 +41,7 @@ async function api(p,b){
  const key=process.env.SASPAY_WEBHOOK_SECRET=crypto.randomUUID()
  const id=[...ids].find(x=>x[1]==='9')[0]
  ids.set(id,'0')
- const payload=JSON.stringify({event:'transaction.success',data:{id}})
+ let payload=JSON.stringify({event:'transaction.success',data:{id}})
  const hook=async (age,invalid=false)=>{
  const ts=String(Math.floor(Date.now()/1000)-age)
  const sig=require('crypto').createHmac('sha256',key).update(ts+'.'+payload).digest('hex')
@@ -58,6 +58,20 @@ async function api(p,b){
  assert.equal((await api('/state')).balance,51000)
  assert.equal(calls,5)
  assert.equal((await api('/history')).requests.length,3)
+ const payout={...b,kind:'Retrait',ref:crypto.randomUUID(),scenario:'9'}
+ assert((await api('/request',payout)).pending)
+ assert.equal(Number((await api('/state')).held),1000)
+ const payoutId=[...ids.keys()].at(-1)
+ ids.set(payoutId,'0')
+ payload=JSON.stringify({event:'settlement.success',data:{id:payoutId}})
+ assert.deepEqual(await Promise.all([hook(0),hook(0)]),[200,200])
+ const final=await api('/history')
+ assert.equal(final.balance,50000)
+ assert.equal(Number(final.held),0)
+ assert.equal(final.requests.filter(t=>t.ref===payout.ref).length,1)
+ assert((await api('/request',{...payout,ref:crypto.randomUUID(),scenario:'1'})).error)
+ assert.equal(Number((await api('/state')).held),0)
+ assert.equal((await api('/state')).balance,50000)
  process.env.SASPAY_TEST_KEY='sk_live_fixture'
  assert(!require('./saspay.cjs').enabled(name))
  console.log('OK sandbox mock')

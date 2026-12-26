@@ -229,8 +229,10 @@ if(!settled&&selected>=0&&a.previous?.cycle===cycle){
 cycle=a.cycle;cancelAnimationFrame(anim);ctx.clearRect(0,0,800,648);locked=false;board.className='board';scene?.reset();keys.forEach(b=>{b.classList.remove('cut');b.innerHTML=b.dataset.original;b.disabled=false});last=16;settled=false;selected=-1;render();tick()
 }
 if(pausedUntil&&a.until<=Date.now()&&!locked){keys.forEach(k=>k.disabled=false);render()}
-pausedUntil=a.until;if(total!==a.balance)window.dispatchEvent(new Event('ledgerchange'))
-total=a.balance;showBalance()
+pausedUntil=a.until
+const available=a.balance-Number(a.held||0),changed=total!==available||window.lastPosted!==a.balance
+total=available;window.lastPosted=a.balance;showBalance()
+if(changed)window.dispatchEvent(new Event('ledgerchange'))
 if(selected!==a.wire||a.wire>=0&&a.stake!==+bet.value){selected=a.wire;if(selected>=0)amount(a.stake);render()}
 if(a.pay>=0&&!settled){
 settled=true;let p=a.pay,m=a.stake,ok=p>m

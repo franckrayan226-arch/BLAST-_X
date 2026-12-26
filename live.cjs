@@ -33,7 +33,7 @@ module.exports=function live(pool,transaction,services,origin){
  }
  let u=users.get(r.name)
  if(!u){
- u={name:r.name,balance:Number(r.balance),cycle:r.cycle,wire:r.wire,stake:r.stake,pay:r.pay,until:Number(r.until),noticeId:r.notice}
+ u={name:r.name,balance:Number(r.balance),held:Number(r.held),cycle:r.cycle,wire:r.wire,stake:r.stake,pay:r.pay,until:Number(r.until),noticeId:r.notice}
  if(u.cycle<cycle){
  if(u.pay>=0&&u.cycle===cycle-1)u.previous={cycle:u.cycle,pay:u.pay,stake:u.stake}
  Object.assign(u,{cycle,wire:-1,stake:0,pay:-1})
@@ -55,7 +55,7 @@ module.exports=function live(pool,transaction,services,origin){
  const a=[...changes.values()]
  const result=await c.query(`UPDATE users u SET pool_cycle=$1,cycle=$1,wire=x.wire,stake=x.stake,pay=-1
  FROM unnest($2::text[],$3::int[],$4::int[]) x(name,wire,stake)
- WHERE u.name=x.name AND u.balance>=x.stake AND u.cycle<=$1 AND NOT EXISTS
+ WHERE u.name=x.name AND u.balance-u.held>=x.stake AND u.cycle<=$1 AND NOT EXISTS
  (SELECT 1 FROM pauses p WHERE p.name=u.name AND p.until>$5)`,
  [cycle,a.map(u=>u.name),a.map(u=>u.wire),a.map(u=>u.stake),now])
  if(result.rowCount!==a.length)throw Error('Changement concurrent')

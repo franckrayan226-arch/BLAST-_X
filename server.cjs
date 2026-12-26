@@ -128,7 +128,7 @@ if(route==='/request'&&user&&body){
  if(body.provider==='SasPay sandbox'){
  const name=user.name
  if(!sas.enabled(name))return send({},403)
- if(await require('./limits.cjs')(client.query.bind(client),req,'sandbox|'+name,8))return send({error:'Réessaie dans une minute.'})
+ if(await require('./limits.cjs')(client.query.bind(client),req,(body.resume?'sandbox-check|':'sandbox|')+name,body.resume?20:8))return send({error:'Réessaie dans une minute.'})
  return send(await payments.prepare(one,name,body))
  }
  if(!['Orange Money BF','Moov Money BF','SaaS Pay'].includes(body.provider)||typeof body.ref!=='string'||await one('SELECT ref FROM bx_sas_tests WHERE name=$1 AND ref=$2',user.name,body.ref))return send({error:'Référence indisponible.'})
@@ -261,7 +261,7 @@ return async(req,res)=>{
  const processPayment=async job=>{
  const events=[]
  const result=await transaction(c=>payments.reconcile(c,job,services(c,events)))
- if(events.length)await alerts.deliver(pool,events[0])
+ if(events.length)await alerts.deliver(pool,events[0]).catch(()=>console.warn('Push deferred'))
  return result
  }
  if(req.url==='/sas-webhook')return await payments.webhook(req,send,pool,processPayment)
