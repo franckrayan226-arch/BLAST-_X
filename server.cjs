@@ -186,7 +186,9 @@ await audit('Joueur · '+(row?.name||name),route==='/register'?'Inscription':'Co
 const fresh=rand()
 ;(await query('DELETE FROM sessions WHERE token=$1 OR expiry<=$2',token,Date.now()))
 ;(await query('INSERT INTO sessions VALUES($1,$2,$3)',digest(fresh),row?.name||name,Date.now()+86400000))
-res.setHeader('Set-Cookie','bx4='+fresh+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400'+secure());return send({ok:true})
+const cookies=['bx4='+fresh+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400'+secure()]
+if(route==='/register')cookies.push('bxIntro='+digest('intro:'+fresh)+'; Path=/game; HttpOnly; SameSite=Strict; Max-Age=86400'+secure())
+res.setHeader('Set-Cookie',cookies);return send({ok:true})
 }
 if(route==='/logout'){(await query('DELETE FROM sessions WHERE token=$1',token));res.setHeader('Set-Cookie','bx4=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict'+secure());return send({})}
 if(route==='/pause'&&user){
@@ -237,6 +239,13 @@ return send({pending,held:a.held,sasTest:sas.enabled(user.name),referral,request
 if(!file)file=new Map([['/push.js','push.js'],['/game','game.html'],['/scene.js','scene.js'],['/plumes.png','plumes.png'],['/rounded.js','rounded.js'],['/cut.wav','cut.wav'],['/screens.js','screens.js'],['/screens.css','screens.css'],['/boom.wav','boom.wav'],['/three.module.min.js','three.module.min.js'],['/three.core.min.js','three.core.min.js']]).get(route)
 if(!file)return send({},404)
 let buf=fs.readFileSync(path.join(__dirname,file))
+if(file==='game.html'&&user){
+ const session=req.headers.cookie?.match(/(?:^|; *)bx4=([a-f0-9]{64})/)?.[1]
+ if(session&&req.headers.cookie.split(/; */).includes('bxIntro='+digest('intro:'+session))){
+ res.setHeader('Set-Cookie','bxIntro=; Path=/game; HttpOnly; SameSite=Strict; Max-Age=0'+secure())
+ buf=Buffer.from(buf.toString().replace('<main>','<main data-intro>'))
+ }
+}
 res.setHeader('Content-Type',({svg:'image/svg+xml',webmanifest:'application/manifest+json',html:'text/html; charset=utf-8',png:'image/png',css:'text/css',js:'text/javascript',wav:'audio/wav'})[file.split('.').pop()]);res.end(buf)
 }}
 }

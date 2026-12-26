@@ -671,3 +671,23 @@ body #panel#panel[open][data-view] .snowfall{z-index:0}
 #panel .ledgerTitle{color:white;text-shadow:0 1px 4px #142438}
 #panel .item{background-color:#10223c52}
 #panel .mountain .metrics b{overflow-wrap:anywhere}
+#bxIntro[open]{position:fixed;inset:0;margin:0;padding:0;width:100%;max-width:none;height:100dvh;max-height:none;background:transparent;border:0;box-shadow:none;color:white;overflow:auto}
+#bxIntro::backdrop{background:#030914a8;backdrop-filter:grayscale(1) blur(1.5px)}
+#bxIntro>button{position:absolute;top:var(--y);left:var(--x);transform:translate(-50%,-50%);width:48px;height:48px;background:#ffb678;border-radius:50%;display:grid;place-items:center;border:2px solid #fff0dc;box-shadow:0 0 0 7px #ffd8b42b,0 0 34px #ffa65c99;padding:0;color:#122133}
+#bxIntro svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-width:2;width:28px;height:28px}
+#bxIntro aside{position:absolute;top:calc(var(--y) + 82px);left:clamp(12px,calc(var(--x) - 260px),calc(100% - 344px));width:min(320px,100% - 24px);box-sizing:border-box;padding:22px;border-radius:26px;background:linear-gradient(145deg,#213e5e,#102136);border:1px solid #ffffff45;text-align:left;box-shadow:0 18px 60px #0005}
+#bxIntro aside svg{position:absolute;top:-51px;left:min(194px,100% - 134px);width:76px;height:46px;color:#ffb678;stroke-width:3}
+#bxIntro h2,#panel .bxManual h3{font-size:21px;line-height:1.2;margin:8px 0;color:white;letter-spacing:-.6px;outline:none}
+#bxIntro p,#panel .bxManual p{font-size:15px;line-height:1.5;text-align:left;color:#e0ebfa;margin:14px 0}
+#bxIntro aside button,#panel .bxManual button{border:none;color:white;background:#ffffff12;border-radius:24px;min-height:44px;padding:0 16px;font:inherit;font-size:15px}
+#bxIntro aside button:first-of-type,#panel .bxManual .bxActions button:last-child,#panel .bxManual [aria-current=step]{background:#ffb678;color:#102138;font-weight:bold}
+#bxIntro aside button+button{margin-left:8px}
+.bxSteps,.bxActions{display:flex;justify-content:space-between;gap:8px}
+#panel .bxSteps button{width:44px;padding:0}
+#panel .bxManual article{background:#10253fee;border:1px solid #ffffff26;border-radius:24px;padding:18px;margin:14px 0}
+#panel .bxManual strong{font-size:13px;color:#ffbb88;letter-spacing:.7px}
+#panel .bxManual svg{display:block;width:100%;height:auto;font:600 14px system-ui;text-anchor:middle;fill:#e7f3ff;background:#091b32;border-radius:16px;margin:16px 0}
+#panel .bxManual p:last-child{font-size:14px;color:#c6d7ef;border-top:1px solid #ffffff25;padding-top:12px;margin-bottom:0}
+.bxActions button:last-child{flex:1}
+.bxManual{padding-bottom:96px}
+#panel .bxManual svg text{stroke:none;font:600 14px system-ui}

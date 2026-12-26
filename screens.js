@@ -250,7 +250,7 @@ if(k==='faces'){
  header('Mon avatar','<div class="faces">'+faces.map((f,i)=>'<button aria-pressed="'+(chosenFace()===f)+'" data-face="'+i+'">'+artImg(f.src,'mascot')+f.name+'</button>').join('')+'</div><p>Ton avatar est lié à ton compte et apparaît si tu participes au classement.</p>','profile')
  panel.querySelectorAll('[data-face]').forEach(b=>b.onclick=async()=>{try{await api('/portrait',{face:Number(b.dataset.face)});localStorage.setItem(faceKey(),b.dataset.face);paintFace();if(id===ticket)page('profile')}catch{sheet.querySelector('p').textContent='Enregistrement impossible. Réessaie.'}});return
  }
- if(k==='help'||k==='rules'){header('Aide et règles','<h3>Comment jouer ?</h3>'+Array.from(info.querySelectorAll('p')).map(e=>e.outerHTML).join('')+'<h3>Et si je quitte la page ?</h3><p>Le dernier choix confirmé reste engagé. Le résultat sera inscrit à la prochaine consultation, même après déconnexion.</p><h3>Confidentialité</h3><p>Ton profil public affiche ton pseudo et tes initiales. Le classement affiche tes gains uniquement si tu choisis d’y figurer. Les comptes restent sur le serveur local.</p>',k==='rules'?'game':'profile');return}
+ if(k==='help'||k==='rules')return showManual(k)
  if(k==='prefs'){
  if(soundFromNav)panel.dataset.audioBack='game';else if(!panel.querySelector('#audioSwitch'))panel.dataset.audioBack='profile'
  header('Son et animation',stack('<button class="item" id="audioSwitch">Effets sonores<b>'+(active?'Activés':'Coupés')+'</b></button><button class="item" id="motionSwitch">Mouvements réduits<b>'+(reduceFX?'Oui':'Non')+'</b></button>')+'<h3>Voir un effet</h3><div class="pair">'+btn('Désamorçage','ok','secondary')+btn('Explosion','fail')+'</div><p>Aperçu sonore sans mise. Accessible quand aucun fil n’est engagé.</p>',panel.dataset.audioBack)
@@ -406,3 +406,52 @@ function renderRanking(data,name,id,mode='net'){
 }
 
 if(location.hash==='#inbox')window.addEventListener('load',()=>page('inbox'))
+
+function showManual(k,step=0){
+ const arrow='<path d="M0 0h28m-7-7 7 7-7 7" fill="none" stroke="#ffb478" stroke-width="2.5" stroke-linecap="round"/>'
+ const line=(x,y)=>'<g transform="translate('+x+' '+y+')">'+arrow+'</g>'
+ const box=(x,y,w,text,lit=false)=>`<rect x="${x}" y="${y}" width="${w}" height="38" rx="12" fill="${lit?'#ffb57e':'#213e60'}"/><text x="${x+w/2}" y="${y+24}" fill="${lit?'#112138':'#f6faff'}">${text}</text>`
+ const steps=[
+ ['La mise','Choisis ton montant',box(8,37,48,'−')+line(64,56)+box(101,37,98,'1 000 F',true)+line(207,56)+box(244,37,48,'+') ,
+ 'Choisis un montant proposé ou utilise les boutons − et +. Tu peux miser de <b>500 à 50 000 crédits</b>, par pas de 500.',
+ 'Choisir le montant seul ne débite rien. Dans cette version, les crédits de test n’ont aucune valeur monétaire.'],
+ ['Les fils','Touche un seul fil',['#ff6354','#ffca49','#fbfdff','#62aaff','#64e6a7'].map((c,i)=>`<path d="M${26+i*43} 12v22q0 14 -8 24t-8 29" stroke="${c}" fill="none" stroke-width="9" stroke-linecap="round"/>`).join('')+'<circle cx="147" cy="64" r="17" fill="none" stroke="#fff" stroke-dasharray="4 3"/><path d="M227 84Q208 55 173 64l9-9m-9 9 11 6" fill="none" stroke="#ffb478" stroke-width="3"/><text x="251" y="100">Toucher</text>',
+ 'Pendant les <b>15 secondes</b> de choix, touche un fil pour engager ta mise. Vérifie qu’il est sélectionné. Touche-le à nouveau pour annuler ou choisis une autre couleur avant la fermeture.',
+ 'Le dernier choix confirmé reste engagé même si tu quittes le jeu. Sans fil sélectionné, aucun débit. La couleur et tes pertes passées ne changent pas tes chances.'],
+ ['Le chrono','Une manche en 24 secondes',box(4,22,84,'15 s',true)+line(95,41)+box(130,22,60,'5 s')+line(197,41)+box(232,22,64,'4 s')+'<text x="46" y="85">Choix</text><text x="160" y="85">Calcul</text><text x="264" y="85">Résultat</text>',
+ 'Le même chrono tourne pour tous. Si tu arrives en cours de manche, il te reste le temps indiqué sur la bombe. À zéro, les choix sont verrouillés.',
+ 'Le calcul dure 5 secondes, puis le résultat apparaît pendant 4 secondes. Si les choix sont fermés, attends la prochaine manche. Tu retrouves tes résultats dans Historique.'],
+ ['À plusieurs','Comment se partage le pot ?',box(4,37,98,'10 000 F')+line(112,56)+box(151,9,145,'8 000 F · joueurs',true)+box(151,64,145,'2 000 F · frais'),
+ 'Si une mise dépasse la moitié du pot, tout le monde est remboursé sans frais. Sinon, <b>80 % du total</b> revient aux joueurs et 20 % à la plateforme. Ce pourcentage concerne le groupe.',
+ 'Les mises sont placées dans un ordre aléatoire sur un cercle. Une moitié tirée au hasard par pas de 250 crédits rapporte ×1,5, l’autre ×0,1. Une mise à cheval sur les deux reçoit un mélange proportionnel. Par exemple, 500 × 1,5 + 500 × 0,1 = 800 reçus pour 1 000 misés, soit 200 perdus.'],
+ ['En solo','Deux résultats possibles',box(4,37,96,'1 000 F')+line(109,56)+box(148,9,148,'1 500 F · +500',true)+box(148,64,148,'100 F · −900'),
+ 'Si la réserve couvre la moitié de ta mise, tu as <b>une chance sur deux</b> de recevoir ×1,5 et une sur deux de recevoir ×0,1. Sinon, ta mise est restituée.',
+ 'Les montants reçus incluent la mise. Tu peux perdre jusqu’à 90 % de celle-ci. La réserve est alimentée par les commissions et les résultats du solo. Pour faire une pause, va dans Compte → Pause de jeu.']
+ ]
+ const [label,title,graphic,copy,note]=steps[step]
+ header('Comment ça marche ?',`<section class="bxManual"><div class="bxSteps">${steps.map((s,i)=>`<button aria-label="Étape ${i+1} · ${s[0]}" aria-current="${i===step?'step':'false'}">${i+1}</button>`).join('')}</div><article aria-live="polite"><strong>${label} · ${step+1}/5</strong><h3 tabindex="-1">${title}</h3><svg aria-hidden="true" viewBox="0 0 300 112">${graphic}</svg><p>${copy}</p><p>${note}</p></article><div class="bxActions">${step?'<button>Précédent</button>':''}<button>${step===4?'Terminer':'Suivant →'}</button></div></section>`,k==='rules'?'game':'profile')
+ const el=sheet.querySelector('.bxManual')
+ el.querySelectorAll('.bxSteps button').forEach((b,i)=>b.onclick=()=>showManual(k,i))
+ if(step)el.querySelector('.bxActions button').onclick=()=>showManual(k,step-1)
+ el.querySelector('.bxActions button:last-child').onclick=()=>step===4?page(k==='rules'?'game':'profile'):showManual(k,step+1)
+ el.querySelector('h3').focus({preventScroll:true})
+}
+if(document.querySelector('main[data-intro]')){
+ const intro=()=>{
+ if(panel.open)return
+ const guide=document.getElementById('guide'),d=document.createElement('dialog')
+ d.id='bxIntro';d.setAttribute('aria-labelledby','introTitle')
+ d.innerHTML='<button autofocus aria-label="Ouvrir le guide">'+guide.innerHTML+'</button><aside><svg viewBox="0 0 76 46" aria-hidden="true"><path d="M3 43Q60 43 64 4L52 15M64 4 72 19"/></svg><h2 id="introTitle">Comment ça marche ?</h2><p>Découvre les fils, le chrono et les gains en cinq étapes. Retrouve ce guide à tout moment avec le « ? ».</p><button>Voir le guide</button><button>Passer</button></aside>'
+ document.body.append(d)
+ function place(){
+ const r=guide.getBoundingClientRect()
+ d.style.setProperty('--x',r.left+r.width/2+'px')
+ d.style.setProperty('--y',r.top+r.height/2+'px')
+ }
+ d.onclose=()=>{window.removeEventListener('resize',place);d.remove();guide.focus({preventScroll:true})}
+ d.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{d.close();if(i!==2)page('rules')})
+ place();window.addEventListener('resize',place);d.showModal()
+ }
+ const loader=document.getElementById('loading')
+ if(loader){const observer=new MutationObserver(()=>{if(!loader.isConnected){observer.disconnect();intro()}});observer.observe(loader.parentNode,{childList:true})}else intro()
+}
