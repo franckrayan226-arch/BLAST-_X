@@ -1,5 +1,6 @@
 const fs=require('fs'),crypto=require('crypto'),http=require('http'),path=require('path'),derive=require('util').promisify(crypto.scrypt)
 const port=Number(process.env.PORT||4386), host='127.0.0.1:'+port
+const alerts=require('./alerts.cjs')
 const hosted=!!process.env.VERCEL
 const origin=()=>process.env.PUBLIC_ORIGIN||(fs.existsSync('.origin')?fs.readFileSync('.origin','utf8').trim():'http://'+host)
 const secure=()=>origin().startsWith('https:')?'; Secure':''
@@ -15,7 +16,7 @@ async function transaction(fn){
  try{await client.query('BEGIN');const r=await fn(client);await client.query('COMMIT');return r}
  catch(e){await client.query('ROLLBACK');throw e}finally{client.release()}
 }
-function services(client){
+function services(client,out=[]){
 async function query(sql,...values){
  const r=await client.query(sql,values)
  for(const row of r.rows)for(const f of r.fields||[])if([20,1700].includes(f.dataTypeID)&&row[f.name]!=null)row[f.name]=Number(row[f.name])
@@ -32,7 +33,8 @@ async function transfer(n,b){
  const now=Date.now()
  const r=await one('INSERT INTO requests(name,ref,kind,amount,provider,created,reviewed) VALUES($1,$2,$3,$4,$5,$6,$6) RETURNING id',n,b.ref,b.kind,b.amount,b.provider,now)
  await query('UPDATE users SET balance=balance+$1 WHERE name=$2',b.kind==='Dépôt'?b.amount:-b.amount,n)
- await query('INSERT INTO inbox(name,stamp,body) VALUES($1,$2,$3)',n,now,b.kind+' de test · '+b.amount+' crédits')
+ const m=await one('INSERT INTO inbox(name,stamp,body) VALUES($1,$2,$3) RETURNING id',n,now,b.kind+' de test · '+b.amount+' crédits')
+ out.push({id:m.id,name:n,alert:b.kind+' simulé confirmé. Détails dans le jeu.'})
  return r
 }
 async function standings(name) {
@@ -88,7 +90,15 @@ if(req.method==='POST'){
 if(req.headers.origin!==origin()||req.headers['content-type']!=='application/json')return send({},403)
 let raw='';req.setEncoding('utf8');for await(let chunk of req){raw+=chunk;if(raw.length>2048)return send({},413)}
 body=JSON.parse(raw)
-if(route==='/subscribe')return send({},403)
+if(route==='/subscribe'){
+ if(!user)return send({},401)
+ if(body.off===true){await query('delete from bx_devices where sid=$1',token);return send({ok:true})}
+ const s=body.sub
+ if(!alerts.key||!alerts.valid(s))return send({error:'Abonnement non reconnu'},400)
+ await query('delete from bx_devices where sid=$1 or endpoint=$2',token,s.endpoint)
+ await query('insert into bx_devices(endpoint,name,sid,subscription) values($1,$2,$3,$4)',s.endpoint,user.name,token,JSON.stringify({endpoint:s.endpoint,keys:s.keys}))
+ return send({ok:true})
+}
 if(route==='/request'&&user&&body)return send(await transfer(user.name,body))
 if(['/login','/register','/recover','/backup'].includes(route)){
 if(++count>30)return send({error:'Réessaie dans une minute.'},429)
@@ -172,11 +182,12 @@ res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(`<!docty
 }
 if(route==='/')route=user?'/game':'/access'
 let publicFiles={'/access':'access.html','/screens.css':'screens.css','/logo.png':'logo.png','/cover.png':'cover.png'}
+publicFiles['/manifest.webmanifest']='manifest.webmanifest';publicFiles['/push.js']='push.js'
 let file=Object.hasOwn(publicFiles,route)?publicFiles[route]:null
 if(!file&&!user)return route==='/game'?go('/'):send({},401)
 if(hosted&&route==='/state')await settleDue(client)
 if(route==='/state'||(route==='/choice'&&body))return send(await state(user.name,body))
-if(route==='/messages')return send({messages:await query('SELECT * FROM inbox WHERE name=$1 ORDER BY id DESC LIMIT 30',user.name),key:null,active:false})
+if(route==='/messages')return send({messages:await query('SELECT * FROM inbox WHERE name=$1 ORDER BY id DESC LIMIT 30',user.name),key:alerts.key,active:!!await one('select 1 from bx_devices where sid=$1',token)})
 if(route==='/portrait')return send((await one('SELECT face FROM portraits WHERE name=$1',user.name))||{})
 if(route==='/ranking')return send(await standings(user.name))
 if(route==='/history'){
@@ -189,7 +200,7 @@ return send({requests:await query('SELECT * FROM requests WHERE name=$1 ORDER BY
 if(!file)file=new Map([['/push.js','push.js'],['/game','game.html'],['/scene.js','scene.js'],['/plumes.png','plumes.png'],['/rounded.js','rounded.js'],['/cut.wav','cut.wav'],['/screens.js','screens.js'],['/screens.css','screens.css'],['/boom.wav','boom.wav'],['/three.module.min.js','three.module.min.js'],['/three.core.min.js','three.core.min.js']]).get(route)
 if(!file)return send({},404)
 let buf=fs.readFileSync(path.join(__dirname,file))
-res.setHeader('Content-Type',({html:'text/html; charset=utf-8',png:'image/png',css:'text/css',js:'text/javascript',wav:'audio/wav'})[file.split('.').pop()]);res.end(buf)
+res.setHeader('Content-Type',({webmanifest:'application/manifest+json',html:'text/html; charset=utf-8',png:'image/png',css:'text/css',js:'text/javascript',wav:'audio/wav'})[file.split('.').pop()]);res.end(buf)
 }}
 }
 let count=0;setInterval(()=>count=0,60000).unref()
@@ -210,8 +221,9 @@ return async(req,res)=>{
  const send=(obj,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(obj))}
  try{
  if(req.headers.host!==new URL(origin()).host||req.url.startsWith('/admin'))return send({},404)
- let reply
- await transaction(c=>services(c).handle(req,res,(obj,status)=>{reply=[obj,status]}))
+ let reply,out=[]
+ await transaction(c=>services(c,out).handle(req,res,(obj,status)=>{reply=[obj,status]}))
+ if(out.length)await alerts.deliver(pool,out[0])
  if(reply)send(...reply)
  }catch(e){console.error(e.message);if(!res.headersSent)send({error:'Requête impossible.'},400)}
 }

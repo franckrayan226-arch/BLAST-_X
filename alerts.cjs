@@ -1,0 +1,26 @@
+const web=require('web-push')
+const keys=process.env.BX_VAPID?JSON.parse(process.env.BX_VAPID):null
+function valid(s){
+ try{
+ const u=new URL(s.endpoint)
+ return u.protocol==='https:'&&!u.port&&!u.username&&!u.password&&!u.hash&&
+ ['fcm.googleapis.com','updates.push.services.mozilla.com','web.push.apple.com'].includes(u.hostname)&&
+ /^[\w-]{87}$/.test(s.keys.p256dh)&&/^[\w-]{22}$/.test(s.keys.auth)
+ }catch{return false}
+}
+async function deliver(db,msg){
+ if(!keys||!msg)return 'Interne'
+ try{
+ const {rows}=await db.query('select subscription from bx_active_devices where name=$1 limit 20',[msg.name])
+ if(!rows.length)return 'Interne'
+ const results=await Promise.allSettled(rows.map(async({subscription:s})=>{
+ if(!valid(s))throw Error('Abonnement incorrect')
+ await web.sendNotification(s,JSON.stringify({body:msg.alert}),{TTL:300,timeout:3500,vapidDetails:{subject:'https://niiva.site',...keys}})
+ }))
+ const n=results.filter(r=>r.status==='fulfilled').length
+ const delivery=n?'Interne · Push accepté '+n+'/'+rows.length:'Interne · Échec push'
+ await db.query('update inbox set delivery=$1 where id=$2',[delivery,msg.id])
+ return delivery
+ }catch{return 'Interne'}
+}
+module.exports={deliver,valid,key:keys?.publicKey}

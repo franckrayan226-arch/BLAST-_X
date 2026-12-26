@@ -11,3 +11,6 @@ CREATE TABLE IF NOT EXISTS requests(id serial PRIMARY KEY,name text REFERENCES u
 CREATE TABLE IF NOT EXISTS inbox(id serial PRIMARY KEY,name text REFERENCES users,stamp bigint,body text);
 CREATE TABLE IF NOT EXISTS audit(id serial PRIMARY KEY,stamp bigint,actor text,event text,subject text,detail text);
 CREATE TABLE IF NOT EXISTS blocks(name text PRIMARY KEY REFERENCES users);
+CREATE TABLE IF NOT EXISTS bx_devices(endpoint text primary key, name text references users(name), sid text unique references sessions(token) on delete cascade, subscription jsonb not null);
+ALTER TABLE inbox ADD COLUMN IF NOT EXISTS delivery text NOT NULL DEFAULT 'Interne';
+CREATE OR REPLACE VIEW bx_active_devices AS SELECT d.name,d.endpoint,d.subscription FROM bx_devices d JOIN sessions s ON s.token=d.sid AND s.name=d.name WHERE s.expiry>extract(epoch from now())*1000;

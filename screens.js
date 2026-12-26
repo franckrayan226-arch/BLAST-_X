@@ -177,6 +177,10 @@ if(k==='profile'){
  if(k==='inbox'){
  header('Notifications','<p>Chargement…</p>','profile')
  const result=await api('/messages')
+ if(result.active&&navigator.serviceWorker){
+ const reg=await navigator.serviceWorker.getRegistration()
+ result.active=!!(reg&&await reg.pushManager.getSubscription())
+ }
  if(id!==ticket)return
  localStorage.setItem('seen:'+name,result.messages[0]?.id||0)
  $('bell').classList.remove('unread')
@@ -184,7 +188,7 @@ if(k==='profile'){
  header('Notifications','<button class="secondary" id="pushSwitch">'+(result.active?'Désactiver les alertes':'Activer sur cet appareil')+'</button><p id="pushStatus"></p>'+stack(result.messages.map(m=>'<div class="item"><span>'+safe(m.body)+'<div class="hint">'+date(m.stamp)+'</div></span></div>').join('')||'<div class="item">Aucun message.</div>'),'profile')
  const toggle=$('pushSwitch')
  if(!result.key||!window.PushManager||!navigator.serviceWorker||!window.Notification){
- toggle.disabled=true;$('pushStatus').textContent='Alertes système indisponibles ici. Les messages restent accessibles dans le jeu.'
+ toggle.disabled=true;$('pushStatus').textContent='Sur iPhone, ajoute BLAST X à l’écran d’accueil puis ouvre son icône. Sinon, vérifie la compatibilité du navigateur.'
  }
  toggle.onclick=async()=>{
  toggle.disabled=true
@@ -193,11 +197,11 @@ if(k==='profile'){
  await navigator.serviceWorker.register('/push.js')
  const reg=await navigator.serviceWorker.ready
  const sub=await reg.pushManager.getSubscription()
- if(result.active){await api('/subscribe',{off:true});if(sub)await sub.unsubscribe()}
+ if(result.active){const off=await api('/subscribe',{off:true});if(!off.ok)throw Error();if(sub)await sub.unsubscribe()}
  else{
  const key=Uint8Array.from(atob(result.key.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))
  const r=await api('/subscribe',{sub:sub||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key})})
- if(r.error)throw Error()
+ if(!r.ok)throw Error()
  }
  if(id===ticket)page('inbox')
  }catch{if(id===ticket){toggle.disabled=false;$('pushStatus').textContent='Vérifie les autorisations de notification et la connexion.'}}
