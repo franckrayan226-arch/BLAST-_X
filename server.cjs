@@ -28,7 +28,7 @@ async function query(sql,...values){
 const one=async(...args)=>(await query(...args))[0]
 const audit=(a,b,c='',d='')=>query('INSERT INTO audit(stamp,actor,event,subject,detail) VALUES($1,$2,$3,$4,$5)',Date.now(),a,b,c,d)
 async function transfer(n,b){
- if(!['Dépôt','Retrait'].includes(b.kind)||!['SaaS Pay','Lomopay','SasPay sandbox'].includes(b.provider)||!Number.isInteger(b.amount)||b.amount<1||b.amount>1e7||!/^[-a-z0-9]{36}$/.test(b.ref))return {error:'Paramètres invalides'}
+ if(!['Dépôt','Retrait'].includes(b.kind)||!['Orange Money BF','Moov Money BF','SaaS Pay','SasPay sandbox'].includes(b.provider)||!Number.isInteger(b.amount)||b.amount<1||b.amount>1e7||!/^[-a-z0-9]{36}$/.test(b.ref))return {error:'Paramètres invalides'}
  const u=await state(n)
  const prev=await one('SELECT * FROM requests WHERE name=$1 AND ref=$2',n,b.ref)
  if(prev)return prev.amount===b.amount&&prev.kind===b.kind&&prev.provider===b.provider?{id:prev.id}:{error:'Référence utilisée'}
@@ -131,7 +131,7 @@ if(route==='/request'&&user&&body){
  if(await require('./limits.cjs')(client.query.bind(client),req,'sandbox|'+name,8))return send({error:'Réessaie dans une minute.'})
  return send(await payments.prepare(one,name,body))
  }
- if(!['SaaS Pay','Lomopay'].includes(body.provider)||typeof body.ref!=='string'||await one('SELECT ref FROM bx_sas_tests WHERE name=$1 AND ref=$2',user.name,body.ref))return send({error:'Référence indisponible.'})
+ if(!['Orange Money BF','Moov Money BF','SaaS Pay'].includes(body.provider)||typeof body.ref!=='string'||await one('SELECT ref FROM bx_sas_tests WHERE name=$1 AND ref=$2',user.name,body.ref))return send({error:'Référence indisponible.'})
  return send(await transfer(user.name,body))
 }
 if(['/login','/register','/recover','/backup'].includes(route)){
@@ -216,7 +216,7 @@ let p=await read(route.slice(3));if(!p)return send({},404)
 res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(`<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Profil public · BLAST X</title><link rel="stylesheet" href="/screens.css"><body style="text-align:center;margin:0;background:radial-gradient(ellipse at 18% 5%,#223956,#080c14 68%);min-height:100vh;color:#f4f7ff;font:16px Arial,sans-serif;padding:14vh 5%"><div style="background:linear-gradient(135deg,#ffffff20,#18233888);box-shadow:inset 0 1px 1px #ffffff66,inset 0 0 0 1px #ffffff22;border-radius:28px;padding:32px 14px;max-width:360px;margin:auto"><img src="/logo.png" width="134" style="background:#171719;padding:10px 16px;border-radius:12px"><div style="margin:30px auto 15px;background:linear-gradient(135deg,#ffa16c,#61250d);width:86px;border-radius:50%;font:800 28px/86px DM,Arial">${p.name.slice(0,2).toUpperCase()}</div>Profil public<h1 style="word-break:break-all;font-size:24px">${p.name}</h1><a href="/" style="display:inline-block;padding:16px 22px;background:#ff8f50;color:#161313;text-decoration:none;border-radius:13px">Ouvrir BLAST X</a></div>` )
 }
 if(route==='/')route=user?'/game':'/access'
-let publicFiles={'/access':'access.html','/screens.css':'screens.css','/logo.png':'logo.png','/cover.png':'cover.png'}
+let publicFiles={'/alpine.svg':'alpine.svg','/orange-bf.svg':'orange-bf.svg','/moov-bf.png':'moov-bf.png','/access':'access.html','/screens.css':'screens.css','/logo.png':'logo.png','/cover.png':'cover.png'}
 publicFiles['/manifest.webmanifest']='manifest.webmanifest';publicFiles['/push.js']='push.js'
 let file=Object.hasOwn(publicFiles,route)?publicFiles[route]:null
 if(!file&&!user)return route==='/game'?go('/'):send({},401)
@@ -232,12 +232,12 @@ let summary=(await one('SELECT count(*) games,coalesce(sum(pay-stake),0) net,coa
 let invited=(await one('SELECT count(*) n FROM invites WHERE inviter=$1',user.name)).n
 const referral=await one('SELECT count(*) entries,coalesce(sum(base_fee),0) fees FROM bx_referrals WHERE partner=$1',user.name)
 const pending=await query("SELECT ref,params,status FROM bx_sas_tests t WHERE name=$1 AND (status IN ('INIT','PENDING','MISMATCH') OR (status='SUCCESS' AND NOT EXISTS(SELECT 1 FROM requests r WHERE r.name=t.name AND r.ref=t.ref))) ORDER BY created DESC LIMIT 20",user.name)
-return send({pending,held:a.held,sasTest:sas.enabled(user.name),referral,requests:await query('SELECT * FROM requests WHERE name=$1 ORDER BY id DESC LIMIT 100',user.name),history,summary,invited,balance:a.balance,until:a.until})
+return send({pending,held:a.held,sasTest:sas.enabled(user.name),referral,requests:await query('SELECT r.*,t.params::jsonb->>2 network FROM requests r LEFT JOIN bx_sas_tests t USING(name,ref) WHERE r.name=$1 ORDER BY r.id DESC LIMIT 100',user.name),history,summary,invited,balance:a.balance,until:a.until})
 }
 if(!file)file=new Map([['/push.js','push.js'],['/game','game.html'],['/scene.js','scene.js'],['/plumes.png','plumes.png'],['/rounded.js','rounded.js'],['/cut.wav','cut.wav'],['/screens.js','screens.js'],['/screens.css','screens.css'],['/boom.wav','boom.wav'],['/three.module.min.js','three.module.min.js'],['/three.core.min.js','three.core.min.js']]).get(route)
 if(!file)return send({},404)
 let buf=fs.readFileSync(path.join(__dirname,file))
-res.setHeader('Content-Type',({webmanifest:'application/manifest+json',html:'text/html; charset=utf-8',png:'image/png',css:'text/css',js:'text/javascript',wav:'audio/wav'})[file.split('.').pop()]);res.end(buf)
+res.setHeader('Content-Type',({svg:'image/svg+xml',webmanifest:'application/manifest+json',html:'text/html; charset=utf-8',png:'image/png',css:'text/css',js:'text/javascript',wav:'audio/wav'})[file.split('.').pop()]);res.end(buf)
 }}
 }
 
