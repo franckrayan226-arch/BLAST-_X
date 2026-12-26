@@ -1,26 +1,6 @@
 const crypto=require('node:crypto')
-const {selection,payout}=require('./engine.cjs')
-
-// Lock each unpaid round before drawing. The ledger, balance and audit commit together.
-async function settle(c,now){
- const due=Math.floor((now-20000)/24000)
- const {rows}=await c.query('SELECT name,stake FROM users WHERE wire>=0 AND pay<0 AND cycle<=$1 ORDER BY name LIMIT 256 FOR UPDATE SKIP LOCKED',[due])
- if(!rows.length)return 0
- const amounts=rows.map(r=>payout(r.stake,crypto.randomInt(10)))
- await c.query(`WITH paid AS (
- UPDATE users u SET pay=x.amount,balance=u.balance+x.amount-u.stake
- FROM unnest($1::text[],$2::int[]) AS x(name,amount)
- WHERE u.name=x.name AND u.pay<0 AND u.wire>=0 AND u.cycle<=$3
- RETURNING u.name,u.cycle,u.wire,u.stake,u.pay,u.balance
- ), ledger AS (
- INSERT INTO rounds(name,cycle,wire,stake,pay,balance) SELECT * FROM paid RETURNING *
- )
- INSERT INTO audit(stamp,actor,event,subject,detail)
- SELECT $4,'Moteur','Partie réglée',name,concat('Cycle ',cycle,' · Mise ',stake,' · Versé ',pay) FROM ledger`,
- [rows.map(r=>r.name),amounts,due,now])
- return rows.length
-}
-
+const {selection}=require('./engine.cjs')
+const settle=require('./settle.cjs')
 module.exports=function live(pool,transaction,services,origin){
  let queue=[],busy=false,lastScan=0
  async function batch(items){
@@ -30,11 +10,12 @@ module.exports=function live(pool,transaction,services,origin){
  let n
  for(let k=0;k<4;k++){
   n=await transaction(c=>settle(c,now))
-  if(n<256)break
+  if(!n)break
  }
- lastScan=n===256?0:now
+ lastScan=n?0:now
  }
  async function processBatch(c){
+ if(writing)await c.query('SELECT pg_advisory_xact_lock_shared($1::bigint)',[cycle])
  const {rows}=await c.query(`SELECT s.token,u.name,u.balance,u.cycle,u.wire,u.stake,u.pay,
  b.name IS NOT NULL blocked,coalesce(p.until,0) as until,
  coalesce((SELECT max(id) FROM inbox WHERE name=u.name),0) as notice
@@ -62,7 +43,7 @@ module.exports=function live(pool,transaction,services,origin){
  let error=''
  if(i.body){
  error=selection(i.body,i.received,u.balance,u.until)
- if(u.cycle!==i.body.cycle||now>=cycle*24000+20000||u.pay>=0)error='Sélection terminée'
+ if(u.cycle!==i.body.cycle||Date.now()>=cycle*24000+20000||u.pay>=0)error='Sélection terminée'
  if(!error){
  Object.assign(u,{wire:i.body.wire,stake:i.body.wire===-1?0:i.body.stake})
  changes.set(u.name,u)
@@ -72,7 +53,7 @@ module.exports=function live(pool,transaction,services,origin){
  }
  if(changes.size){
  const a=[...changes.values()]
- const result=await c.query(`UPDATE users u SET cycle=$1,wire=x.wire,stake=x.stake,pay=-1
+ const result=await c.query(`UPDATE users u SET pool_cycle=$1,cycle=$1,wire=x.wire,stake=x.stake,pay=-1
  FROM unnest($2::text[],$3::int[],$4::int[]) x(name,wire,stake)
  WHERE u.name=x.name AND u.balance>=x.stake AND u.cycle<=$1 AND NOT EXISTS
  (SELECT 1 FROM pauses p WHERE p.name=u.name AND p.until>$5)`,

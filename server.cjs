@@ -52,7 +52,8 @@ async function standings(name) {
  const net=await leaders('SUM'),best=await leaders('MAX')
  return {joined,net:net.list,best:best.list,ranks:{net:net.mine,best:best.mine}}
 }
-const {payout,selection}=require('./engine.cjs')
+const settle=require('./settle.cjs')
+const {selection}=require('./engine.cjs')
 const newSalt=()=>'v2:'+rand()
 const key=(pw,salt)=>derive(pw,salt,64,salt.startsWith('v2:')?{N:32768,r:8,p:3,maxmem:67108864}:{})
 const resetError={error:'Pseudo ou code de secours incorrect.'}
@@ -60,21 +61,22 @@ const paused=async name=>(await one('SELECT until FROM pauses WHERE name=$1',nam
 const rand=()=>crypto.randomBytes(32).toString('hex'), digest=s=>crypto.createHash('sha256').update(s).digest('hex')
 const read=async name=>(await one('SELECT name,balance,cycle,wire,stake,pay FROM users WHERE lower(name)=lower($1) FOR UPDATE',name))
 async function state(name,body){
-let u=await read(name),now=Date.now(),cycle=Math.floor(now/24000),t=now%24000
-if(u.wire>=0&&u.pay<0&&now>=u.cycle*24000+20000){
-u.pay=payout(u.stake,crypto.randomInt(10))
-u.balance+=u.pay-u.stake
-if(!Number.isSafeInteger(u.balance)||u.balance<0)throw Error('Solde invalide')
-await audit('Moteur','Partie réglée',u.name,'Cycle '+u.cycle+' · Mise '+u.stake+' · Versé '+u.pay)
-;(await query('INSERT INTO rounds VALUES($1,$2,$3,$4,$5,$6)',u.name,u.cycle,u.wire,u.stake,u.pay,u.balance))
-}
+const pending=await one('SELECT cycle FROM users WHERE name=$1 AND wire>=0 AND pay<0',name)
+if(pending)await settle(client,Date.now(),pending.cycle)
+const lockedCycle=Math.floor(Date.now()/24000)
+if(body)await query('SELECT pg_advisory_xact_lock_shared($1::bigint)',lockedCycle)
+let u=await read(name),now=Date.now(),cycle=Math.floor(now/24000)
+if(u.wire>=0&&u.pay<0&&now>=u.cycle*24000+20000)throw Error('Réessayer')
 if(u.cycle!==cycle)Object.assign(u,{cycle,wire:-1,stake:0,pay:-1})
 let error=''
 if(body){
 let {wire,stake}=body
 const until=await paused(name)
-error=selection(body,Date.now(),u.balance,until)
-if(!error)Object.assign(u,{wire,stake:wire===-1?0:stake})
+error=cycle!==lockedCycle?"Sélection terminée":selection(body,now,u.balance,until)
+if(!error){
+ await query('UPDATE users SET pool_cycle=$1 WHERE name=$2',cycle,name)
+ Object.assign(u,{wire,stake:wire===-1?0:stake})
+}
 }
 ;(await query('UPDATE users SET balance=$1,cycle=$2,wire=$3,stake=$4,pay=$5 WHERE name=$6',u.balance,u.cycle,u.wire,u.stake,u.pay,u.name))
 return {...u,noticeId:(await one('SELECT max(id) id FROM inbox WHERE name=$1',name)).id||0,now,error,until:await paused(name)}
@@ -159,9 +161,8 @@ if(route==='/logout'){(await query('DELETE FROM sessions WHERE token=$1',token))
 if(route==='/pause'&&user){
 const hours=Number(body?.hours)
 if(![1,24,168].includes(hours))return send({},400)
-await read(user.name)
-if(await paused(user.name)>Date.now())return send({error:'Une pause est déjà active.'},409)
 let current=await state(user.name)
+if(await paused(user.name)>Date.now())return send({error:'Une pause est déjà active.'},409)
 if(current.wire>=0&&current.pay<0)return send({error:'Termine la partie ou annule ton choix avant de prendre une pause.'},409)
 let until=Date.now()+hours*3600000
 ;(await query('INSERT INTO pauses VALUES($1,$2) ON CONFLICT(name) DO UPDATE SET until=excluded.until',user.name,until));return send({until})
@@ -195,7 +196,7 @@ if(route==='/portrait')return send((await one('SELECT face FROM portraits WHERE 
 if(route==='/ranking')return send(await standings(user.name))
 if(route==='/history'){
 let a=await state(user.name)
-let history=(await query('SELECT cycle,wire,stake,pay,balance FROM rounds WHERE name=$1 ORDER BY cycle DESC LIMIT 100',user.name))
+let history=(await query('SELECT cycle,wire,stake,pay,balance,refunded FROM rounds LEFT JOIN bx_pools USING(cycle) WHERE name=$1 ORDER BY cycle DESC LIMIT 100',user.name))
 let summary=(await one('SELECT count(*) games,coalesce(sum(pay-stake),0) net,coalesce(sum(stake),0) volume FROM rounds WHERE name=$1',user.name))
 let invited=(await one('SELECT count(*) n FROM invites WHERE inviter=$1',user.name)).n
 return send({requests:await query('SELECT * FROM requests WHERE name=$1 ORDER BY id DESC LIMIT 100',user.name),history,summary,invited,balance:a.balance,until:a.until})
@@ -212,8 +213,7 @@ async function settleDue(existing){
  if(busy)return
  busy=true
  try{const run=existing?fn=>fn(existing):transaction;await run(async c=>{
- const rows=await c.query('SELECT name FROM users WHERE wire>=0 AND pay<0 AND cycle<=$1 ORDER BY cycle,name LIMIT 32 FOR UPDATE SKIP LOCKED',[Math.floor((Date.now()-20000)/24000)])
- for(const r of rows.rows)await services(c).state(r.name)
+ await settle(c,Date.now())
  })}catch(e){if(existing)throw e;console.error(e.code)}finally{busy=false}
 }
 const live=url?require('./live.cjs')(pool,transaction,services,origin):null

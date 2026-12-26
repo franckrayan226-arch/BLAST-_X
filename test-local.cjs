@@ -1,0 +1,23 @@
+const pg=require('pg'),fs=require('fs'),assert=require('node:assert/strict'),settle=require('./settle.cjs')
+const db=new pg.Pool({host:'127.0.0.1',port:54983,user:'bench',database:'postgres',password:process.env.PGPASSWORD})
+const schema='test_pool_'+Date.now()
+async function tx(fn){
+ const c=await db.connect()
+ try{await c.query('BEGIN;SET LOCAL search_path='+schema);const r=await fn(c);await c.query('COMMIT');return r}
+ catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}
+}
+;(async()=>{
+ await db.query('CREATE SCHEMA '+schema)
+ await tx(c=>c.query(fs.readFileSync('schema.sql','utf8')+fs.readFileSync('risk.sql','utf8')))
+ let i=0
+ for(const stakes of [[500],[500,50000],[500,500,1000],Array.from({length:1000},(_,j)=>500*(1+j%100))]){
+ const cycle=++i
+ await tx(c=>c.query("insert into users(name,salt,hash,cycle,pool_cycle,stake,wire) select concat($1::int,'_',n),'t','x',$1,$1,s,0 from unnest($2::int[]) with ordinality t(s,n)",[cycle,stakes]))
+ const counts=await Promise.all(Array.from({length:8},()=>tx(c=>settle(c,Date.now(),cycle))))
+ assert.deepEqual(counts.filter(Boolean),[stakes.length])
+ const [row]=await tx(async c=>(await c.query('select p.*,count(*) n,sum(r.pay) actual,bool_and(u.balance=50000-r.stake+r.pay and r.balance=u.balance) ok from bx_pools p join rounds r using(cycle) join users u using(name,cycle) where p.cycle=$1 group by p.cycle',[cycle])).rows)
+ assert(row.ok&&+row.n===stakes.length&&row.actual===row.paid&&row.refunded===(i<3))
+ console.log(row.players,row.fee,row.refunded)
+ }
+})().finally(async()=>{await db.query('DROP SCHEMA '+schema+' CASCADE');await db.end()})
+

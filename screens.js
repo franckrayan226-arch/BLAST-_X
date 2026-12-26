@@ -237,7 +237,7 @@ if(k==='faces'){
  if(k==='fail'||k==='ok'){if(selected>=0||previewing){page('prefs');return}panel.close();preview(k==='ok');return}
  if(k.startsWith('detail')){
  let r=records[+k.slice(6)];if(!r)return
- header('Détail de la partie','<div class="card"><small>'+date(24000*r.cycle+20000)+'</small><div class="sum">'+amountNet(r.pay-r.stake)+'</div>'+(r.pay>r.stake?'Désamorçage réussi':'Bouclier activé')+'</div><h3>Décompte</h3>'+stack(item('Fil choisi',names[r.wire])+item('Mise',fmt(r.stake))+item('Montant reçu',fmt(r.pay))+item('Solde après la partie',visibleSum(r.balance)+' F'))+'<p>Les montants incluent la restitution éventuelle de la mise.</p>','history');return
+ header('Détail de la partie','<div class="card"><small>'+date(24000*r.cycle+20000)+'</small><div class="sum">'+amountNet(r.pay-r.stake)+'</div>'+(r.refunded?'Manche remboursée':r.pay===r.stake?'Solde inchangé':r.pay>r.stake?'Désamorçage réussi':'Bouclier activé')+'</div><h3>Décompte</h3>'+stack(item('Fil choisi',names[r.wire])+item('Mise',fmt(r.stake))+item('Montant reçu',fmt(r.pay))+item('Solde après la partie',visibleSum(r.balance)+' F'))+'<p>Les montants incluent la restitution éventuelle de la mise.</p>','history');return
  }
  header('Chargement…','')
  let a
