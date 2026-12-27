@@ -85,7 +85,7 @@ return {...u,noticeId:(await one('SELECT max(id) id FROM inbox WHERE name=$1',na
 }
 return {state,transfer,async handle(req,res,send){
 const go=url=>{res.writeHead(303,{Location:url});res.end()}
-res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
+res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
 
 let route=req.url.split('?')[0],token=digest((req.headers.cookie||'').match(/(?:^|; *)bx4=([a-f0-9]{64})/)?.[1]||'')
 let user=(await one('SELECT name FROM sessions WHERE token=$1 AND expiry>$2',token,Date.now()))
@@ -95,6 +95,7 @@ if(req.method==='POST'){
 if(req.headers.origin!==origin()||req.headers['content-type']!=='application/json')return send({},403)
 let raw='';req.setEncoding('utf8');for await(let chunk of req){raw+=chunk;if(raw.length>2048)return send({},413)}
 body=JSON.parse(raw)
+if(!body||typeof body!=='object'||Array.isArray(body))return send({},400)
 if(route==='/push-receipt'){
  if(!user||typeof body?.proof!=='string'||!/^[0-9a-f]{64}$/.test(body.proof))return send({},403)
  const result=await one(`WITH ack AS (
@@ -124,20 +125,53 @@ if(route==='/subscribe'){
  await query('insert into bx_devices(endpoint,name,sid,subscription) values($1,$2,$3,$4)',s.endpoint,user.name,token,JSON.stringify({endpoint:s.endpoint,keys:s.keys}))
  return send({ok:true})
 }
+if(route==='/revoke-others'&&user&&body){
+ const removed=await query('DELETE FROM sessions WHERE name=$1 AND token<>$2 RETURNING name',user.name,token)
+ await audit('Compte','Autres sessions fermées',user.name)
+ return send({removed:removed.length})
+}
 if(route==='/request'&&user&&body){
+ const limit=require('./limits.cjs'),run=client.query.bind(client)
+ const sandbox=sas.enabled(user.name)
+ if(sandbox!==(body.provider==='SasPay sandbox'))return send({error:'Mode de paiement indisponible.'},403)
+ if(body.resume!==undefined&&body.resume!==true)return send({},400)
+ if(!sandbox&&body.resume)return send({},400)
+ if(!body.resume){
+ if(!['Dépôt','Retrait'].includes(body.kind)||!Number.isSafeInteger(body.amount)||body.amount<1||body.amount>50000||
+ typeof body.ref!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(body.ref))return send({error:'Opération invalide.'})
+ if(!sandbox&&await limit(run,req,'simulation|'+user.name,10,true))return send({error:'Réessaie dans une minute.'})
+ if(body.kind==='Retrait'){
+ if(await limit(run,req,'withdraw|'+user.name,6,true))return send({error:'Trop de demandes. Réessaie dans une minute.'})
+ const auth=await one('SELECT salt,hash FROM users WHERE name=$1 FOR UPDATE',user.name)
+ if(typeof body.password!=='string'||body.password.length>128||body.password.length<10||
+ !crypto.timingSafeEqual(await key(body.password,auth.salt),auth.hash)){
+ await audit('Sécurité','Confirmation du retrait refusée',user.name)
+ return send({error:'Vérifie ton mot de passe.',retryPassword:true})
+ }
+ if(!await one('SELECT 1 FROM sessions WHERE name=$1 AND token=$2 AND expiry>$3',user.name,token,Date.now()))return send({},401)
+ if(!await one('SELECT 1 FROM requests WHERE name=$1 AND ref=$2 UNION ALL SELECT 1 FROM bx_sas_tests WHERE name=$1 AND ref=$2',user.name,body.ref)){
+ const usage=await one(`SELECT held+coalesce((SELECT sum(amount) FROM requests WHERE name=$1 AND kind='Retrait' AND status='Validée' AND created >= $2),0) used FROM users WHERE name=$1`,user.name,Date.now()-86400000)
+ if(Number(usage.used)+body.amount>100000)return send({error:'Plafond de test atteint (100 000 crédits sur 24 h, réservations incluses).'})
+ }
+ }
+ }
+
  if(body.provider==='SasPay sandbox'){
  const name=user.name
  if(!sas.enabled(name))return send({},403)
  if(await require('./limits.cjs')(client.query.bind(client),req,(body.resume?'sandbox-check|':'sandbox|')+name,body.resume?20:8))return send({error:'Réessaie dans une minute.'})
  return send(await payments.prepare(one,name,body))
  }
- if(!['Orange Money BF','Moov Money BF','SaaS Pay'].includes(body.provider)||typeof body.ref!=='string'||await one('SELECT ref FROM bx_sas_tests WHERE name=$1 AND ref=$2',user.name,body.ref))return send({error:'Référence indisponible.'})
+ if(!['Orange Money BF','Moov Money BF'].includes(body.provider)||typeof body.ref!=='string'||await one('SELECT ref FROM bx_sas_tests WHERE name=$1 AND ref=$2',user.name,body.ref))return send({error:'Référence indisponible.'})
  return send(await transfer(user.name,body))
 }
 if(['/login','/register','/recover','/backup'].includes(route)){
 const limit=require('./limits.cjs'),run=client.query.bind(client)
 if(await limit(run,req,'access',30)||await limit(run,req,route+'|'+String(body?.name||user?.name||'').toLowerCase(),8))return send({error:'Réessaie dans une minute.'},429)
 let {name,pw}=body||{}
+const account=route==='/backup'?user?.name:name
+if(route!=='/register'&&typeof account==='string'&&/^[A-Za-z0-9_]{3,16}$/.test(account)&&
+ await limit(run,req,'account|'+route+'|'+account.toLowerCase(),12,true))return send({error:'Trop de tentatives. Réessaie dans une minute.'},429)
 if(route==='/backup'){
  if(!user)return send({},401)
  name=user.name

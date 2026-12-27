@@ -233,7 +233,11 @@ if(k==='profile'){
  return
 }
 if(k==='security'){
- header('Sécurité du compte','<div class="card"><h3>Code de secours</h3><p>Crée un code personnel pour réinitialiser ton mot de passe. Chaque nouveau code remplace le précédent.</p><form id="safeForm"><label>Mot de passe actuel<input type="password" autocomplete="current-password" id="currentPass" minlength="10" maxlength="128" required></label><button class="primary">Générer un code</button></form><p role="status" id="safeNote"></p></div><p>Si tu oublies ton mot de passe sans avoir conservé un code, la récupération sera impossible.</p>','profile')
+ header('Sécurité du compte','<button class="secondary" id="disconnectOthers">Fermer mes autres sessions</button><p role="status" id="sessionsNote"></p><div class="card"><h3>Code de secours</h3><p>Crée un code personnel pour réinitialiser ton mot de passe. Chaque nouveau code remplace le précédent.</p><form id="safeForm"><label>Mot de passe actuel<input type="password" autocomplete="current-password" id="currentPass" minlength="10" maxlength="128" required></label><button class="primary">Générer un code</button></form><p role="status" id="safeNote"></p></div><p>Si tu oublies ton mot de passe sans avoir conservé un code, la récupération sera impossible.</p>','profile')
+ $('disconnectOthers').onclick=async()=>{
+ try{await api('/revoke-others',{});if(id===ticket)$('sessionsNote').textContent='Tes autres sessions sont fermées.'}
+ catch{if(id===ticket)$('sessionsNote').textContent='Réessaie plus tard.'}
+ }
  $('safeForm').onsubmit=async e=>{
  e.preventDefault()
  const f=e.currentTarget,button=f.querySelector('button')
@@ -328,12 +332,15 @@ if(k==='faces'){
  e.preventDefault()
  const amount=+$('sum').value,network=$('transfer').elements.network.value,provider=a.sasTest?'SasPay sandbox':networkName(network)
  const sandbox=provider==='SasPay sandbox'
- header(label+' · Crédits de test',(sandbox?'<label>Scénario<select id="sasCase"><option value="0">Succès</option><option value="1">Échec</option><option value="2">Solde insuffisant</option><option value="9">En attente</option></select></label><p>Sandbox · 500 à 50 000 crédits · numéro fictif</p>':'')+stack(item('Réseau',networkName(network))+item('Montant',fmt(amount))+item('Solde projeté',visibleSum(a.balance-(a.held||0)+(dep?amount:-amount))+' F'))+'<p id="noticeTx">Le solde de test change après confirmation. Aucun transfert d’argent réel.</p><button id="confirmTx" class="primary">Confirmer la simulation</button>','cash')
+ header(label+' · Crédits de test',(sandbox?'<label>Scénario<select id="sasCase"><option value="0">Succès</option><option value="1">Échec</option><option value="2">Solde insuffisant</option><option value="9">En attente</option></select></label><p>Sandbox · 500 à 50 000 crédits · numéro fictif</p>':'')+stack(item('Réseau',networkName(network))+item('Montant',fmt(amount))+item('Solde projeté',visibleSum(a.balance-(a.held||0)+(dep?amount:-amount))+' F'))+(dep?'':'<label for="txPassword">Confirme ton mot de passe</label><input id="txPassword" type="password" autocomplete="current-password" maxlength="128" required><p>Retraits de test limités à 100 000 crédits sur 24 h, réservations incluses.</p>')+'<p id="noticeTx" role="status">Le solde de test change après confirmation. Aucun transfert d’argent réel.</p><button id="confirmTx" class="primary">Confirmer la simulation</button>','cash')
  const ref=crypto.randomUUID();$('confirmTx').onclick=async e=>{
  const button=e.currentTarget;button.disabled=true
  try{
+ const password=$('txPassword')?.value
+ if(!dep&&!password){$('txPassword').focus();button.disabled=false;return}
+ if(!dep)$('txPassword').value=''
  if(sandbox){$('sasCase').disabled=true}
- let result=await api('/request',{kind:label,amount,provider,ref,network,scenario:$('sasCase')?.value})
+ let result=await api('/request',{kind:label,amount,provider,ref,network,password,scenario:$('sasCase')?.value})
  for(const ms of [2500,5000,10000,20000]){
  if(ticket!==id)return
  if(!result.pending||!sandbox)break
@@ -347,6 +354,7 @@ if(k==='faces'){
  if(result.pending){button.disabled=false;button.textContent='Vérifier le statut'}
  if(result.error||!result.id){
  $('noticeTx').textContent=result.error||'Confirmation indisponible. Consulte le portefeuille.'
+ if(result.retryPassword){button.disabled=false;$('txPassword').focus();return}
  if(!result.pending){button.textContent='Voir le portefeuille';button.disabled=false;button.onclick=()=>page('cash')}
  sync();return
  }

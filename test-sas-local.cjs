@@ -26,7 +26,10 @@ async function api(p,b){
  const c=new(require('pg').Client)({connectionString:process.env.DATABASE_URL})
  await c.connect();await c.query(fs.readFileSync('risk.sql','utf8'));await c.end()
  await new Promise(r=>server.listen(4559,'127.0.0.1',r))
- await api('/register',{name,pw:crypto.randomUUID()})
+ const password=crypto.randomUUID()
+ await api('/register',{name,pw:password})
+ const refused=await api('/request',{kind:'Retrait',provider:'SasPay sandbox',amount:1000,ref:crypto.randomUUID()})
+ assert(refused.retryPassword);assert.equal((await api('/state')).balance,50000)
  const b={kind:'Dépôt',amount:1000,network:'moov_bf',provider:'SasPay sandbox'}
  for(const scenario of ['1','2','9']){
  const r=await api('/request',{...b,scenario,ref:crypto.randomUUID()})
@@ -54,11 +57,11 @@ async function api(p,b){
  const first=await api('/request',req);assert(first.id)
  assert.equal((await api('/request',req)).id,first.id)
  assert.equal((await api('/state')).balance,52000)
- assert((await api('/request',{...req,kind:'Retrait',network:'orange_bf',ref:crypto.randomUUID()})).id)
+ assert((await api('/request',{...req,password,kind:'Retrait',network:'orange_bf',ref:crypto.randomUUID()})).id)
  assert.equal((await api('/state')).balance,51000)
  assert.equal(calls,5)
  assert.equal((await api('/history')).requests.length,3)
- const payout={...b,kind:'Retrait',ref:crypto.randomUUID(),scenario:'9'}
+ const payout={...b,password,kind:'Retrait',ref:crypto.randomUUID(),scenario:'9'}
  assert((await api('/request',payout)).pending)
  assert.equal(Number((await api('/state')).held),1000)
  const payoutId=[...ids.keys()].at(-1)
