@@ -68,12 +68,21 @@ async function processOrder(db,tx,ref,call=api){
  })
 }
 async function hook(req,send,db,tx){
+ if(['GET','HEAD'].includes(req.method))return send({ok:true})
  if(req.method!=='POST')return send({},405)
  const secret=process.env.SASPAY_LIVE_WEBHOOK_SECRET
- if(!secret||secret===process.env.SASPAY_WEBHOOK_SECRET)return send({},503)
+
  let size=0,parts=[]
  for await(const p of req){size+=p.length;if(size>65536)return send({},413);parts.push(Buffer.from(p))}
  const raw=Buffer.concat(parts)
+ // Registration probes cannot authenticate with a secret issued only after creation.
+ // Never enter reconciliation on this path, even if the payload contains payment fields.
+ if(!secret){
+ if(!raw.length)return send({ok:true})
+ try{if(JSON.parse(raw.toString())?.event==='webhook.test')return send({ok:true})}catch{}
+ return send({},503)
+ }
+ if(secret===process.env.SASPAY_WEBHOOK_SECRET)return send({},503)
  if(!valid(raw,req.headers,secret))return send({},401)
  let b
  try{b=JSON.parse(raw.toString())}catch{return send({},400)}
