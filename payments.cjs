@@ -27,6 +27,7 @@ async function reconcile(c,{name,ref},services){
  const b={name,ref,kind,amount,network,scenario,provider:'SasPay sandbox'}
  let status=row.status
  if(['INIT','PENDING'].includes(status)){
+ if(!row.external_id&&kind==='Retrait'&&(await one('SELECT paused FROM bx_switch WHERE singleton FOR SHARE'))?.paused!==false)return pending
  if(!row.external_id&&row.stale)return {error:'Vérification manuelle nécessaire.'}
  let result
  try{result=await sas.run(b,row.external_id)}catch(e){

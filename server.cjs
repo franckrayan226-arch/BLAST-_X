@@ -1,6 +1,7 @@
 const fs=require('fs'),crypto=require('crypto'),http=require('http'),path=require('path'),derive=require('util').promisify(crypto.scrypt)
 const port=Number(process.env.PORT||4386), host='127.0.0.1:'+port
 const payments=require('./payments.cjs')
+const guard=require('./guard.cjs')
 const sas=require('./saspay.cjs')
 const alerts=require('./alerts.cjs')
 const hosted=!!process.env.VERCEL
@@ -11,7 +12,7 @@ async function main(){
 const url=process.env.DATABASE_URL
 if(hosted&&(!url||!/^https:\/\/[^/]+$/.test(process.env.PUBLIC_ORIGIN||'')))throw Error('Configuration privée manquante')
 const pool=url?new(require('pg').Pool)({connectionString:url,max:4}):new(require('@electric-sql/pglite').PGlite)('./private-pg')
-const schema=fs.readFileSync(path.join(__dirname,'schema.sql'),'utf8')+fs.readFileSync(path.join(__dirname,'risk.sql'),'utf8')
+const schema=fs.readFileSync(path.join(__dirname,'schema.sql'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'guard.sql'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'risk.sql'),'utf8')
 if(!url)await pool.exec(schema);else if(!hosted)await pool.query(schema)
 async function transaction(fn){
  if(!url)return pool.transaction(fn)
@@ -125,6 +126,18 @@ if(route==='/subscribe'){
  await query('insert into bx_devices(endpoint,name,sid,subscription) values($1,$2,$3,$4)',s.endpoint,user.name,token,JSON.stringify({endpoint:s.endpoint,keys:s.keys}))
  return send({ok:true})
 }
+if(route==='/factor'&&user&&body){
+ const name=user.name
+ if(await require('./limits.cjs')(client.query.bind(client),req,'factor|'+name,5,true))return send({error:'Réessaie dans une minute.'})
+ const auth=await one('SELECT salt,hash FROM users WHERE name=$1 FOR UPDATE',name)
+ if(body.activate===true){
+ if(!await guard.verify(one,name,body.otp,true))return send({error:'Code incorrect ou expiré.'})
+ await audit('Sécurité','Double vérification activée',name)
+ return send({ok:true})
+ }
+ if(typeof body.password!=='string'||body.password.length>128||!crypto.timingSafeEqual(await key(body.password,auth.salt),auth.hash))return send({error:'Mot de passe incorrect.'})
+ return send(await guard.enroll(one,name))
+}
 if(route==='/revoke-others'&&user&&body){
  const removed=await query('DELETE FROM sessions WHERE name=$1 AND token<>$2 RETURNING name',user.name,token)
  await audit('Compte','Autres sessions fermées',user.name)
@@ -141,6 +154,7 @@ if(route==='/request'&&user&&body){
  typeof body.ref!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(body.ref))return send({error:'Opération invalide.'})
  if(!sandbox&&await limit(run,req,'simulation|'+user.name,10,true))return send({error:'Réessaie dans une minute.'})
  if(body.kind==='Retrait'){
+ if((await one('SELECT paused FROM bx_switch WHERE singleton FOR SHARE'))?.paused!==false)return send({error:'Retraits temporairement suspendus.'})
  if(await limit(run,req,'withdraw|'+user.name,6,true))return send({error:'Trop de demandes. Réessaie dans une minute.'})
  const auth=await one('SELECT salt,hash FROM users WHERE name=$1 FOR UPDATE',user.name)
  if(typeof body.password!=='string'||body.password.length>128||body.password.length<10||
@@ -149,6 +163,15 @@ if(route==='/request'&&user&&body){
  return send({error:'Vérifie ton mot de passe.',retryPassword:true})
  }
  if(!await one('SELECT 1 FROM sessions WHERE name=$1 AND token=$2 AND expiry>$3',user.name,token,Date.now()))return send({},401)
+ if(!await guard.verify(one,user.name,body.otp)){
+ if(await limit(run,req,'risk-alert|'+user.name,2,true)&&!await limit(run,req,'risk-sent|'+user.name,1,true)){
+ const alert='Plusieurs codes de retrait refusés. Vérifie tes sessions.'
+ const m=await one('INSERT INTO inbox(name,stamp,body) VALUES($1,$2,$3) RETURNING id',user.name,Date.now(),alert)
+ out.push({name:user.name,id:m.id,alert})
+ }
+ await audit('Sécurité','Code retrait refusé',user.name)
+ return send({error:'Code incorrect ou déjà utilisé. Attends le prochain code et ressaisis ton mot de passe.',retryPassword:true})
+ }
  if(!await one('SELECT 1 FROM requests WHERE name=$1 AND ref=$2 UNION ALL SELECT 1 FROM bx_sas_tests WHERE name=$1 AND ref=$2',user.name,body.ref)){
  const usage=await one(`SELECT held+coalesce((SELECT sum(amount) FROM requests WHERE name=$1 AND kind='Retrait' AND status='Validée' AND created >= $2),0) used FROM users WHERE name=$1`,user.name,Date.now()-86400000)
  if(Number(usage.used)+body.amount>100000)return send({error:'Plafond de test atteint (100 000 crédits sur 24 h, réservations incluses).'})
@@ -168,6 +191,13 @@ if(route==='/request'&&user&&body){
 if(['/login','/register','/recover','/backup'].includes(route)){
 const limit=require('./limits.cjs'),run=client.query.bind(client)
 if(await limit(run,req,'access',30)||await limit(run,req,route+'|'+String(body?.name||user?.name||'').toLowerCase(),8))return send({error:'Réessaie dans une minute.'},429)
+if(['/register','/login','/recover'].includes(route)){
+ const scope=route+'|'+String(body.name||'').toLowerCase().slice(0,16)
+ if(await limit(run,req,'challenge|'+scope,3,true)||await limit(run,req,'challenge-ip',6)){
+ const challenge=await guard.challenge(one,scope,body)
+ if(challenge)return send(challenge,400)
+ }
+}
 let {name,pw}=body||{}
 const account=route==='/backup'?user?.name:name
 if(route!=='/register'&&typeof account==='string'&&/^[A-Za-z0-9_]{3,16}$/.test(account)&&
@@ -217,6 +247,11 @@ if(route==='/login'&&!salt.startsWith('v2:')){
 }
 if(await one('select 1 from blocks where name=$1',name))return send({error:'Compte suspendu.'},403)
 await audit('Joueur · '+(row?.name||name),route==='/register'?'Inscription':'Connexion joueur')
+if(route==='/login'){
+ const alert='Nouvelle connexion le '+new Date().toISOString().slice(0,16).replace('T',' à ')+' UTC. Si ce n’est pas toi, ferme les autres sessions dans Sécurité du compte.'
+ const m=await one('INSERT INTO inbox(name,stamp,body) VALUES($1,$2,$3) RETURNING id',name,Date.now(),alert)
+ out.push({id:m.id,name,alert})
+}
 const fresh=rand()
 ;(await query('DELETE FROM sessions WHERE token=$1 OR expiry<=$2',token,Date.now()))
 ;(await query('INSERT INTO sessions VALUES($1,$2,$3)',digest(fresh),row?.name||name,Date.now()+86400000))
@@ -268,7 +303,7 @@ let summary=(await one('SELECT count(*) games,coalesce(sum(pay-stake),0) net,coa
 let invited=(await one('SELECT count(*) n FROM invites WHERE inviter=$1',user.name)).n
 const referral=await one('SELECT count(*) entries,coalesce(sum(base_fee),0) fees FROM bx_referrals WHERE partner=$1',user.name)
 const pending=await query("SELECT ref,params,status FROM bx_sas_tests t WHERE name=$1 AND (status IN ('INIT','PENDING','MISMATCH') OR (status='SUCCESS' AND NOT EXISTS(SELECT 1 FROM requests r WHERE r.name=t.name AND r.ref=t.ref))) ORDER BY created DESC LIMIT 20",user.name)
-return send({pending,held:a.held,sasTest:sas.enabled(user.name),referral,requests:await query('SELECT r.*,t.params::jsonb->>2 network FROM requests r LEFT JOIN bx_sas_tests t USING(name,ref) WHERE r.name=$1 ORDER BY r.id DESC LIMIT 100',user.name),history,summary,invited,balance:a.balance,until:a.until})
+return send({factor:!!await one('SELECT 1 FROM bx_guard WHERE name=$1 AND active',user.name),paused:(await one('SELECT paused FROM bx_switch WHERE singleton'))?.paused!==false,pending,held:a.held,sasTest:sas.enabled(user.name),referral,requests:await query('SELECT r.*,t.params::jsonb->>2 network FROM requests r LEFT JOIN bx_sas_tests t USING(name,ref) WHERE r.name=$1 ORDER BY r.id DESC LIMIT 100',user.name),history,summary,invited,balance:a.balance,until:a.until})
 }
 if(!file)file=new Map([['/push.js','push.js'],['/game','game.html'],['/scene.js','scene.js'],['/plumes.png','plumes.png'],['/rounded.js','rounded.js'],['/cut.wav','cut.wav'],['/screens.js','screens.js'],['/screens.css','screens.css'],['/boom.wav','boom.wav'],['/three.module.min.js','three.module.min.js'],['/three.core.min.js','three.core.min.js']]).get(route)
 if(!file)return send({},404)

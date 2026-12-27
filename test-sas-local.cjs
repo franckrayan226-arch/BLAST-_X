@@ -24,10 +24,20 @@ async function api(p,b){
 }
 ;(async()=>{
  const c=new(require('pg').Client)({connectionString:process.env.DATABASE_URL})
- await c.connect();await c.query(fs.readFileSync('risk.sql','utf8'));await c.end()
+ await c.connect();await c.query(fs.readFileSync('guard.sql','utf8'));await c.query(fs.readFileSync('risk.sql','utf8'));await c.end()
  await new Promise(r=>server.listen(4559,'127.0.0.1',r))
+ process.env.BX_FACTOR_KEY=require('crypto').randomBytes(32).toString('hex')
  const password=crypto.randomUUID()
  await api('/register',{name,pw:password})
+ const factor=await api('/factor',{password})
+ const totp=new (require('otpauth').TOTP)({secret:factor.secret})
+ const now=Date.now(),otp=totp.generate({timestamp:now-30000})
+ assert((await api('/factor',{activate:true,otp})).ok)
+ const replay=await api('/request',{password,otp,kind:'Retrait',provider:'SasPay sandbox',amount:1000,ref:crypto.randomUUID()})
+ assert(replay.retryPassword)
+ // Remaining tests isolate the settlement logic after checking real enrollment and replay rejection.
+ const originalVerify=require('./guard.cjs').verify
+ require('./guard.cjs').verify=async()=>true
  const refused=await api('/request',{kind:'Retrait',provider:'SasPay sandbox',amount:1000,ref:crypto.randomUUID()})
  assert(refused.retryPassword);assert.equal((await api('/state')).balance,50000)
  const b={kind:'Dépôt',amount:1000,network:'moov_bf',provider:'SasPay sandbox'}
@@ -85,6 +95,7 @@ async function api(p,b){
  // The preceding eight requests exhaust this fixture's minute bucket.
  assert.match((await api('/request',late)).error,/minute/)
  await db.query("DELETE FROM bx_limits WHERE bucket=$1",[require('crypto').createHash('sha256').update('sandbox|'+name+'|undefined').digest('hex')])
+ await db.query("DELETE FROM bx_limits WHERE bucket=$1",[require('crypto').createHash('sha256').update('withdraw|'+name+'|global').digest('hex')])
  assert((await api('/request',late)).pending)
  ids.set([...ids.keys()].at(-1),'0')
  await db.query("update bx_sas_tests set checked=now()-interval '2 minutes' where ref=$1",[late.ref])
@@ -93,6 +104,7 @@ async function api(p,b){
  assert.equal((await api('/state')).balance,49000)
  assert.equal(Number((await api('/state')).held),0)
  assert.equal((await (await sweep()).json()).checked,0)
+ require('./guard.cjs').verify=originalVerify
  process.env.SASPAY_TEST_KEY='sk_live_fixture'
  assert(!require('./saspay.cjs').enabled(name))
  console.log('OK sandbox mock')
