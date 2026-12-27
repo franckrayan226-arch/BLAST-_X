@@ -528,21 +528,24 @@ if(document.querySelector('main[data-intro]')){
  if(!ctx)return
  layer.setAttribute('aria-hidden','true')
  layer.id='drifts'
- layer.style.cssText='position:fixed;inset:0;pointer-events:none;width:100%;height:100%;z-index:4'
+ // Anchored to the page, not the viewport, so the deposits scroll with the board.
+ layer.style.cssText='position:absolute;left:0;top:0;pointer-events:none;z-index:4'
  document.body.append(layer)
  const surfaces=[document.querySelector('.board'),...document.querySelectorAll('#presets button')].map((node,i)=>({node,i,depth:.32+Math.random()*.25}))
  const particles=[],flakes=[],motion=matchMedia('(prefers-reduced-motion: reduce)')
- let last=0,dirty=true
+ let last=0,dirty=true,width=0,height=0
  const invalidate=()=>dirty=true
- addEventListener('resize',invalidate);addEventListener('scroll',invalidate,{passive:true})
+ addEventListener('resize',invalidate)
  const observer=new ResizeObserver(invalidate)
  observer.observe(document.querySelector('main'));surfaces.forEach(s=>observer.observe(s.node))
  function layout(){
  const scale=Math.min(devicePixelRatio,1.6)
- layer.width=innerWidth*scale;layer.height=innerHeight*scale;ctx.scale(scale,scale)
+ width=innerWidth;height=Math.max(innerHeight,document.documentElement.scrollHeight)
+ layer.style.width=width+'px';layer.style.height=height+'px'
+ layer.width=Math.round(width*scale);layer.height=Math.round(height*scale);ctx.setTransform(scale,0,0,scale,0,0)
  for(const s of surfaces){
  const r=s.node.getBoundingClientRect()
- s.x=r.left+r.width*(s.i?.075:.064);s.y=r.top+(s.i?2:r.height*.136);s.w=r.width*(s.i?.85:.872)
+ s.x=r.left+scrollX+r.width*(s.i?.075:.064);s.y=r.top+scrollY+(s.i?2:r.height*.136);s.w=r.width*(s.i?.85:.872)
  }
  dirty=false
  }
@@ -554,7 +557,8 @@ if(document.querySelector('main[data-intro]')){
  document.addEventListener('pointerdown',ev=>{
  if(layer.hidden||panel.open)return
  if(dirty)layout()
- for(const s of surfaces)if(s.node.contains(ev.target)||(ev.clientX>=s.x&&ev.clientX<=s.x+s.w&&Math.abs(ev.clientY-s.y)<12))shed(s)
+ const x=ev.clientX+scrollX,y=ev.clientY+scrollY
+ for(const s of surfaces)if(s.node.contains(ev.target)||(x>=s.x&&x<=s.x+s.w&&Math.abs(y-s.y)<12))shed(s)
  },{passive:true,capture:true})
  function cap(s){
  const h=s.depth*(s.i?7:11)
@@ -577,7 +581,7 @@ if(document.querySelector('main[data-intro]')){
  layer.hidden=false
  if(dirty)layout()
  const dt=last?Math.min(.1,(time-last)/1000):0;last=time
- ctx.clearRect(0,0,innerWidth,innerHeight)
+ ctx.clearRect(0,0,width,height)
  for(const s of surfaces){
  if(!s.i&&s.node.classList.contains('burn')){shed(s);continue}
  if(s.depth<1&&Math.random()<dt*2.5)flakes.push({s,x:Math.random(),y:-Math.random()*48-14,v:42+Math.random()*38})
