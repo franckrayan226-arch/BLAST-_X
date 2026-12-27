@@ -103,6 +103,10 @@ if(req.headers.origin!==origin()||req.headers['content-type']!=='application/jso
 let raw='';req.setEncoding('utf8');for await(let chunk of req){raw+=chunk;if(raw.length>2048)return send({},413)}
 body=JSON.parse(raw)
 if(!body||typeof body!=='object'||Array.isArray(body))return send({},400)
+if(user&&['/request','/subscribe','/push-test','/factor'].includes(route)){
+ const budget=route==='/request'?45:12
+ if(await require('./limits.cjs')(client.query.bind(client),req,'action:'+route+':'+user.name,budget,true))return send({error:'Trop de demandes. Patiente une minute.'},429)
+}
 if(route==='/email-code'){
  const limit=(scope,max,global)=>require('./limits.cjs')(client.query.bind(client),req,'mail:'+scope,max,global)
  return send(await emailService.request(one,limit,req,user,body))
@@ -207,6 +211,11 @@ if(route==='/request'&&user&&body){
  if(typeof body.password!=='string'||body.password.length>128||body.password.length<10||
  !crypto.timingSafeEqual(await key(body.password,auth.salt),auth.hash)){
  await audit('Sécurité','Confirmation du retrait refusée',user.name)
+ if(await limit(run,req,'password-risk|'+user.name,2,true)&&!await limit(run,req,'password-notified|'+user.name,1,true)){
+ const alert='Plusieurs confirmations de retrait ont échoué. Vérifie les sessions actives et change ton mot de passe si nécessaire.'
+ const m=await one('INSERT INTO inbox(name,stamp,body) VALUES($1,$2,$3) RETURNING id',user.name,Date.now(),alert)
+ out.push({id:m.id,name:user.name,alert})
+ }
  return send({error:'Vérifie ton mot de passe.',retryPassword:true})
  }
  if(!await one('SELECT 1 FROM sessions WHERE name=$1 AND token=$2 AND expiry>$3',user.name,token,Date.now()))return send({},401)
