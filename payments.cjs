@@ -71,15 +71,29 @@ async function webhook(req,send,pool,processPayment){
  if(body.event==='webhook.test')return send({ok:true})
  if(!/^(transaction|settlement|payout)\./.test(body.event))return send({ok:true})
  const id=body.data?.id
- const rows=validRef(id)?(await pool.query('SELECT name,ref FROM bx_sas_tests WHERE external_id=$1 AND status=$2',[id,'PENDING'])).rows:[]
- if(!rows.length&&body.event.startsWith('settlement.')){
- rows.push(...(await pool.query("SELECT name,ref FROM bx_sas_tests WHERE status='PENDING' AND params::jsonb->>0='Retrait' ORDER BY checked NULLS FIRST LIMIT 2")).rows)
+ const kind=body.event.startsWith('transaction.')?'Dépôt':'Retrait'
+ // A signed callback can arrive before the initiation transaction commits.
+ // A callback is only a wake-up signal. Fetch each status independently from SasPay.
+ const find=async()=> (await pool.query(`SELECT name,ref FROM bx_sas_tests
+ WHERE name=$1 AND external_id IS NOT NULL AND status='PENDING'
+ AND (external_id=$2 OR params::jsonb->>0=$3)
+ ORDER BY (external_id=$2) DESC NULLS LAST,checked NULLS FIRST,created LIMIT 3`,
+ [process.env.SASPAY_TEST_PLAYER,validRef(id)?id:null,kind])).rows
+ let rows=await find()
+ if(!rows.length&&/success|completed/i.test(body.event)){
+ for(const wait of [700,1800,3000]){
+ await new Promise(resolve=>setTimeout(resolve,wait))
+ rows=await find()
+ if(rows.length)break
  }
+ }
+ console.info('sandbox webhook',kind,rows.length)
+ let retry=false
  for(const row of rows){
  const result=await processPayment({...row,verifyOnly:true,webhook:true})
- if(result.pending)return send({pending:true},503)
+ if(result.pending)retry=true
  }
- return send({ok:true})
+ return retry?send({pending:true},503):send({ok:true})
 }
 async function sweep(req,send,pool,processPayment){
  const secret=process.env.CRON_SECRET
