@@ -4,38 +4,48 @@
 <script>document.documentElement.classList.toggle('calm',localStorage.getItem('bxReduced')==='1')</script><main><header><span class="brand"><img src="/logo.png" alt="Blast X"></span><button id="bell" aria-label="Notifications" data-page="inbox"><svg viewBox="0 0 24 24"><path d="M4 17h16l-2-4V9a6 6 0 0 0-12 0v4ZM10 20q2 3 4 0"/></svg></button><button id=guide onclick="page('rules')"  aria-label="Règles du jeu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 9a3 3 0 1 1 4 2.82Q12 12 12 14M12 17h.01"/></svg></button><button id=sound aria-label="Activer le son"><svg viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3Z"/><path id=wave d="M16 9L22 15M22 9L16 15"/></svg></button></header>
 
 <style>
-#homeFolio{position:relative;isolation:isolate;height:180px;margin:6px auto 12px;width:min(100%,380px);font-family:"DM Sans",system-ui;color:#161820}
-#homeFolio .sheets{position:absolute;inset:0 4% 8px;border-radius:30px;background:linear-gradient(115deg,#ffb85e,#ff8447 22%,#5032e8 46%,#1346ed 66%,#ff7690 96%);box-shadow:0 14px 26px #03081626}
-#homeFolio .sheets:before,#homeFolio .sheets:after{content:"";position:absolute;inset:9px 9px 0;border-radius:23px;background:linear-gradient(#fff,#d5d5da 26%);box-shadow:0 -1px 6px #31374614}
-#homeFolio .sheets:after{inset:25px 9px 0;background:linear-gradient(160deg,#fff,#dedfe4);border-top:1px solid white}
-#homeFolio .front{position:absolute;inset:57px 0 0;width:100%;height:123px;filter:drop-shadow(0 9px 9px #0002);pointer-events:none}
-#homeFolio button{all:unset;box-sizing:border-box;cursor:pointer;position:absolute;display:flex;align-items:center;justify-content:center;color:#191a1f;font:550 13px/1 system-ui}
+#homeFolio{position:relative;isolation:isolate;overflow:hidden;margin:7px auto 13px;width:min(100%,410px);height:158px;border-radius:25px;border:1px solid #b2dbff50;background:linear-gradient(112deg,#0d223ced 15%,#16395bdd 65%,#245482cc);box-shadow:inset 0 1px #e6f7ff40,0 9px 23px #020d222b;color:#f5fbff;font-family:Manrope,system-ui;backdrop-filter:blur(16px)}
+#homeFolio .polar{position:absolute;inset:0;pointer-events:none;z-index:-1;overflow:hidden}
+#homeFolio .polar:before{content:"";position:absolute;inset:-60% -15% 39% 23%;background:radial-gradient(ellipse at center,#7ffde578,transparent 58%);transform:rotate(-28deg);animation:polarGlow 9s ease-in-out infinite alternate}
+#homeFolio .polar svg{position:absolute;right:0;bottom:0;height:162px;width:100%;max-width:380px;mask-image:linear-gradient(90deg,transparent 25%,#000 73%),linear-gradient(black 54%,transparent 90%);mask-composite:intersect}
+#homeFolio .polar i{position:absolute;aspect-ratio:1;top:-6px;border-radius:50%;background:white;box-shadow:0 0 5px #ccfaff;animation:polarFall linear infinite}
+#homeFolio .polar i:nth-child(3n){filter:blur(1px)}
+@keyframes polarFall{0%{transform:translate(0,0);opacity:0}18%,69%{opacity:.68}50%{transform:translate(-9px,72px)}100%{transform:translate(5px,155px);opacity:0}}
+@keyframes polarGlow{to{transform:translate(12%,18%) rotate(-15deg);opacity:.48}}
+#homeFolio button{all:unset;position:absolute;display:flex;align-items:center;justify-content:center;box-sizing:border-box;cursor:pointer;font:600 13px/1.15 Manrope,system-ui;color:inherit}
 #homeFolio button:before,#homeFolio button:after{display:none}
-#homeFolio button:focus-visible{outline:3px solid #629aff}
-#homeFolio #account{top:25px;left:9%;gap:6px;max-width:82%;height:36px}
-#homeFolio #avatar{width:23px;height:23px;position:relative;inset:auto}
-#homeFolio #pseudo{color:#303039;max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#homeFolio #account .who{display:flex;align-items:center;color:#686972}
-#homeFolio #wallet{inset:71px 77px 4px 0;display:block;text-align:left}
-#homeFolio #wallet em{all:unset;position:absolute;top:8px;left:22px;background:#fff;box-shadow:0 1px 5px #23234416;border-radius:5px;padding:4px 7px;font:600 11px monospace}
-#homeFolio #wallet>span:first-child{display:contents}
-#homeFolio #wallet #balance{all:unset;position:absolute;bottom:9px;left:21px;font:700 clamp(23px,7.6vw,31px)/1.1 "DM Sans",system-ui;letter-spacing:-1.2px;white-space:nowrap}
-#homeFolio #wallet #balance.large{font-size:23px}
-#homeFolio #wallet:before{content:"Solde disponible";display:block;position:absolute;inset:auto auto 49px 22px;font:500 11px monospace;color:#666973}
-#homeFolio #wallet #walletTrend{all:unset;position:absolute;left:137px;bottom:49px;font:600 10px monospace;color:#696e79;white-space:nowrap}
-#homeFolio #wallet #walletTrend[data-sign=up]{color:#00865b}
-#homeFolio #wallet #walletTrend[data-sign=down]{color:#bf483a}
-#homeFolio #gameEye{top:70px;left:78px;width:40px;height:40px;color:#666973}
-#homeFolio #gameEye svg{width:17px;height:17px}
-#homeFolio .transfers{display:contents}
-#homeFolio .transfers button[data-page=deposit]{right:21px;top:72px;background:linear-gradient(155deg,#89afff,#1b5ffc);border:1px solid #ffffffaa;border-radius:50%;width:44px;height:44px;box-shadow:0 8px 17px #246dff42,inset 0 1px 3px #ffffff77;color:white;font-size:0}
-#homeFolio [data-page=deposit] svg{display:none}
-#homeFolio button[data-page=deposit]:after{content:"+";display:block;position:static;background:none;font:300 30px/1 system-ui}
-#homeFolio .transfers button[data-page=withdraw]{bottom:8px;right:12px;gap:3px;min-height:41px;padding:0 7px;color:#344564;font-size:12px}
-#homeFolio button[data-page=withdraw] svg{width:15px;height:15px}
-#homeFolio button:active{opacity:.68}
-@media(max-width:365px){#homeFolio #wallet #walletTrend{left:119px;font-size:9px}#homeFolio #wallet:before{font-size:10px}}
-</style><div id="homeFolio"><div class="sheets"></div><svg class="front" viewBox="0 0 360 123" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="porcelainHome" x2=".3" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#f1f2f4"/></linearGradient></defs><path fill="url(#porcelainHome)" stroke="#e6e6e9" d="M1 36Q1 1 37 1H119C149 1 144 30 180 30S211 1 241 1H323Q359 1 359 36V86Q359 122 323 122H37Q1 122 1 86Z"/></svg><div>
+#homeFolio button:focus-visible{outline:2px solid white;outline-offset:-2px}
+#homeFolio #account{top:1px;left:16px;height:42px;gap:8px;max-width:60%}
+#homeFolio #avatar{position:relative;inset:auto;width:25px;height:25px}
+#homeFolio .who{display:flex;align-items:center;gap:4px;min-width:0}
+#homeFolio #pseudo{color:#e6f5ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:38vw;font-size:13px}
+#homeFolio #wallet{left:17px;top:43px;height:61px;width:calc(100% - 34px);align-items:start;justify-content:start;text-align:left}
+#homeFolio #wallet:before{all:unset;position:absolute;display:block;content:"Solde disponible";font:500 11.5px/16px system-ui;color:#c7dfef}
+#homeFolio #wallet>span:first-child{display:flex;align-items:baseline;gap:6px;margin-top:17px}
+#homeFolio #balance,#homeFolio #balance.large{all:unset;font:650 clamp(25px,7.6vw,32px)/1.15 Manrope,system-ui;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+#homeFolio #balance.large{font-size:22px}
+#homeFolio #wallet em{all:unset;font:600 11px system-ui;color:#d5eafa}
+#homeFolio #wallet #walletTrend{all:unset;position:absolute;left:111px;top:1px;font:600 11px/15px system-ui;color:#daebff}
+#homeFolio #walletTrend[data-sign=up]{color:#83ffdc!important}
+#homeFolio #walletTrend[data-sign=down]{color:#ffbf9d!important}
+#homeFolio #gameEye{right:7px;top:1px;width:42px;height:42px;color:white}
+#homeFolio #gameEye svg{width:18px;height:18px}
+#homeFolio .transfers{display:flex;position:absolute;inset:auto 8px 8px;gap:7px}
+#homeFolio .transfers button{position:relative;flex:1;height:43px;gap:7px;border-radius:16px;border:1px solid #e1f6ff40;background:#102c48ce;backdrop-filter:blur(13px);transition:transform .2s,background .2s}
+#homeFolio .transfers button:first-child{background:linear-gradient(120deg,#e9f9ff,#bcdff6);color:#112e47}
+#homeFolio .transfers svg{height:19px;width:19px;color:inherit}
+#homeFolio button:active{transform:scale(.96)}
+@media(prefers-reduced-motion:reduce){#homeFolio .polar i,#homeFolio .polar:before{animation:none}#homeFolio .transfers button{transition:none}}
+</style><div id="homeFolio"><div class="polar" aria-hidden="true">
+<svg viewBox="0 0 380 162" preserveAspectRatio="none"><defs><radialGradient id="iceMoon"><stop stop-color="#eeffff"/><stop offset=".23" stop-color="#daffff"/><stop offset=".25" stop-color="#bdffff66"/><stop offset="1" stop-color="#a6faff00"/></radialGradient><path id="iceFir" d="M0 0l-4 9h2l-5 8h3l-5 9H9l-5-9h3L2 9h2Z"/></defs>
+<circle cx="306" cy="35" r="36" fill="url(#iceMoon)"/>
+<path fill="#739dc1" d="M60 120L185 66 211 76 267 43 289 62 306 55 350 78 380 47V130H60Z"/>
+<path fill="#bddcf0" d="M209 78L267 43 289 62 270 54 264 63 260 56Z"/>
+<path fill="#426890" d="M140 128L231 64 278 94 327 59 380 92V130Z"/>
+<path fill="#d2edfc" d="M187 95L231 64 255 79 233 73 227 82 224 75Z M275 97L327 59 365 83 330 70 339 84 323 72 313 83 312 78Z"/>
+<path fill="#204568" d="M0 119Q165 75 262 98T380 74V130H0Z"/>
+<g fill="#153755"><use href="#iceFir" transform="translate(365 50) scale(1.7)"/><use href="#iceFir" x="345" y="70"/><use href="#iceFir" x="330" y="78"/><use href="#iceFir" transform="translate(378 61) scale(1.35)"/><use href="#iceFir" x="277" y="82"/></g>
+<path fill="#badcf3" d="M100 130Q228 90 283 101T380 85V162H100Z"/></svg><i style="left:0%;width:2px;animation-duration:6s;animation-delay:-0.0s"></i><i style="left:37%;width:3px;animation-duration:7s;animation-delay:-1.7s"></i><i style="left:74%;width:4px;animation-duration:8s;animation-delay:-3.5s"></i><i style="left:11%;width:2px;animation-duration:9s;animation-delay:-5.2s"></i><i style="left:48%;width:3px;animation-duration:10s;animation-delay:-6.9s"></i><i style="left:85%;width:4px;animation-duration:11s;animation-delay:-8.7s"></i><i style="left:22%;width:2px;animation-duration:12s;animation-delay:-10.4s"></i><i style="left:59%;width:3px;animation-duration:6s;animation-delay:-1.1s"></i><i style="left:96%;width:4px;animation-duration:7s;animation-delay:-2.8s"></i><i style="left:33%;width:2px;animation-duration:8s;animation-delay:-4.6s"></i><i style="left:70%;width:3px;animation-duration:9s;animation-delay:-6.3s"></i><i style="left:7%;width:4px;animation-duration:10s;animation-delay:-8.0s"></i><i style="left:44%;width:2px;animation-duration:11s;animation-delay:-9.8s"></i><i style="left:81%;width:3px;animation-duration:12s;animation-delay:-0.5s"></i><i style="left:18%;width:4px;animation-duration:6s;animation-delay:-2.2s"></i><i style="left:55%;width:2px;animation-duration:7s;animation-delay:-3.9s"></i><i style="left:92%;width:3px;animation-duration:8s;animation-delay:-5.7s"></i><i style="left:29%;width:4px;animation-duration:9s;animation-delay:-7.4s"></i><i style="left:66%;width:2px;animation-duration:10s;animation-delay:-9.1s"></i><i style="left:3%;width:3px;animation-duration:11s;animation-delay:-10.9s"></i><i style="left:40%;width:4px;animation-duration:12s;animation-delay:-1.6s"></i><i style="left:77%;width:2px;animation-duration:6s;animation-delay:-3.3s"></i><i style="left:14%;width:3px;animation-duration:7s;animation-delay:-5.1s"></i><i style="left:51%;width:4px;animation-duration:8s;animation-delay:-6.8s"></i><i style="left:88%;width:2px;animation-duration:9s;animation-delay:-8.5s"></i><i style="left:25%;width:3px;animation-duration:10s;animation-delay:-10.2s"></i><i style="left:62%;width:4px;animation-duration:11s;animation-delay:-1.0s"></i></div><div>
 <button id=account aria-label="Mon compte"><span id=avatar></span><span class="who"><span id=pseudo></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg></span></button>
 <button id=wallet aria-label="Solde et portefeuille"><span><span id=balance>—</span> <em>FCFA</em></span></button>
 </div>
