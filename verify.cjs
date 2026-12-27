@@ -25,9 +25,11 @@ for(let k=0;k<3000;k++){
  const r=pool(st)
  if(r.jackpot)assert.ok(st.some((s,i)=>r.pay[i]===3*s))
 }
-for(const s of [500,1000,5000,50000])for(const before of [0,250,25000])for(let k=0;k<50;k++){
+for(const s of [500,1000,5000,50000])for(const before of [0,1,250,25000])for(let k=0;k<50;k++){
  const pay=pool.solo(s,before)
  assert.ok(Number.isInteger(pay)&&(pay===s/5||pay===s+Math.min(s/2,before)))
+ assert.notEqual(pay,s)
+ if(before===0)assert.equal(pay,s/5)
  assert.ok(pay>=s/5&&pay<=s*1.5)
  const after=Math.min(25000,before+s-pay)
  assert.ok(after>=0&&after<=25000)

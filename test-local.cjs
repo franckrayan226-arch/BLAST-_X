@@ -24,6 +24,8 @@ async function tx(fn){
  if(stakes.length===1){
   const s=stakes[0],before=row.after_amount-row.reserve_change,paid=+row.paid
   assert(row.solo&&(paid===s/5||paid===s+Math.min(s/2,before)))
+  assert.notEqual(paid,s)
+  if(before===0)assert.equal(paid,s/5)
   assert.equal(row.after_amount,Math.min(25000,before+s-paid))
  }else assert.ok(!row.solo&&Number(row.fee)===stakes.reduce((a,b)=>a+b,0)*3/20)
  console.log(row.players,row.fee,row.refunded)

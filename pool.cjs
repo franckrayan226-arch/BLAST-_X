@@ -45,6 +45,6 @@ function pool(stakes){
 }
 pool.solo=(stake,before)=>{
  if(!Number.isInteger(stake)||stake<500||stake>50000||stake%500||!Number.isInteger(before)||before<0||before>25000)throw Error('Mises invalides')
- return randomInt(2)?stake+Math.min(stake/2,before):stake/5
+ return before>0&&randomInt(2)===1?stake+Math.min(stake/2,before):stake/5
 }
 module.exports=pool
