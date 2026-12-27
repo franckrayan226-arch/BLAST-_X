@@ -14,7 +14,7 @@ async function api(path,body,status=200){
 }
 ;(async()=>{
  const c=new(require('pg').Client)({connectionString:process.env.DATABASE_URL})
- await c.connect();await c.query(fs.readFileSync('risk.sql','utf8'));await c.end()
+ await c.connect();await c.query(fs.readFileSync('delivery.sql','utf8'));await c.query(fs.readFileSync('risk.sql','utf8'));await c.end()
  await new Promise(r=>server.listen(4559,'127.0.0.1',r))
  await api('/register',{name:'P'+Date.now(),pw:crypto.randomUUID()})
  await api('/push-test',{},409)

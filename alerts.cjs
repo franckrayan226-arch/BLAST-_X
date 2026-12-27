@@ -1,4 +1,6 @@
 
+const crypto=require('node:crypto')
+const digest=v=>crypto.createHash('sha256').update(v).digest('hex')
 const keys=process.env.BX_VAPID?JSON.parse(process.env.BX_VAPID):null
 function valid(s){
  try{
@@ -15,7 +17,13 @@ async function deliver(db,msg){
  if(!rows.length)return 'Interne'
  const results=await Promise.allSettled(rows.map(async({subscription:s})=>{
  if(!valid(s))throw Error('Abonnement incorrect')
- await (await import("web-push")).sendNotification(s,JSON.stringify({body:msg.alert,proof:msg.proof}),{TTL:300,timeout:3500,vapidDetails:{subject:'https://niiva.site',...keys}})
+ let proof=msg.proof
+ if(!proof){
+ proof=crypto.randomBytes(32).toString('hex')
+ try{await db.query('INSERT INTO bx_delivery(proof,id,device) VALUES($1,$2,$3)',[digest(proof),msg.id,digest(s.endpoint)])}
+ catch{proof=undefined}
+ }
+ await (await import("web-push")).sendNotification(s,JSON.stringify({body:msg.alert,proof}),{TTL:300,timeout:3500,vapidDetails:{subject:'https://niiva.site',...keys}})
  }))
  for(const [i,r] of results.entries()){
  if(r.status==='rejected'&&[404,410].includes(r.reason?.statusCode)){

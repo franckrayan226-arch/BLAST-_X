@@ -76,7 +76,7 @@ async function webhook(req,send,pool,processPayment){
  rows.push(...(await pool.query("SELECT name,ref FROM bx_sas_tests WHERE status='PENDING' AND params::jsonb->>0='Retrait' ORDER BY checked NULLS FIRST LIMIT 2")).rows)
  }
  for(const row of rows){
- const result=await processPayment({...row,verifyOnly:true})
+ const result=await processPayment({...row,verifyOnly:true,webhook:true})
  if(result.pending)return send({pending:true},503)
  }
  return send({ok:true})
@@ -84,6 +84,7 @@ async function webhook(req,send,pool,processPayment){
 async function sweep(req,send,pool,processPayment){
  const secret=process.env.CRON_SECRET
  if(!secret||req.method!=='GET'||req.headers.authorization!=='Bearer '+secret)return send({},401)
+ await pool.query('DELETE FROM bx_delivery WHERE expires<=now()')
  // Verify existing provider IDs only. Never initiate a payout from a scheduled job.
  const {rows}=await pool.query(`SELECT name,ref FROM bx_sas_tests t
  WHERE name=$1 AND external_id IS NOT NULL AND

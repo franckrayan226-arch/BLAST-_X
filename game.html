@@ -298,6 +298,7 @@ function segmentClock(value){
 }
 segmentClock('00:15')
 
+if('serviceWorker' in navigator)navigator.serviceWorker.getRegistration().then(r=>r?.update()).catch(()=>{})
 let poll=0
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll=-Infinity})
 function tick(){

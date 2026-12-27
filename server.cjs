@@ -13,7 +13,7 @@ async function main(){
 const url=process.env.DATABASE_URL
 if(hosted&&(!url||!/^https:\/\/[^/]+$/.test(process.env.PUBLIC_ORIGIN||'')))throw Error('Configuration privée manquante')
 const pool=url?new(require('pg').Pool)({connectionString:url,max:4}):new(require('@electric-sql/pglite').PGlite)('./private-pg')
-const schema=fs.readFileSync(path.join(__dirname,'schema.sql'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'guard.sql'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'risk.sql'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'email.sql'),'utf8')
+const schema=fs.readFileSync(path.join(__dirname,'schema.sql'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'guard.sql'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'risk.sql'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'email.sql'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'delivery.sql'),'utf8')
 if(!url)await pool.exec(schema);else if(!hosted)await pool.query(schema)
 async function transaction(fn){
  if(!url)return pool.transaction(fn)
@@ -117,7 +117,14 @@ if(route==='/push-receipt'){
  DELETE FROM bx_push_tests WHERE proof=$1 AND sid=$2 AND expires>now() RETURNING id
  ) UPDATE inbox SET delivery='Notification affichée par le navigateur'
  WHERE id IN (SELECT id FROM ack) AND name=$3 RETURNING id`,digest(body.proof),token,user.name)
- return result?send({ok:true}):send({},409)
+ if(result)return send({ok:true})
+ const device=await one('SELECT endpoint FROM bx_devices WHERE sid=$1 AND name=$2',token,user.name)
+ if(!device)return send({},409)
+ const ack=await one(`WITH receipt AS (
+ DELETE FROM bx_delivery WHERE proof=$1 AND device=$2 AND expires>now() RETURNING id
+ ) UPDATE inbox SET delivery='Notification affichée par le navigateur'
+ WHERE id IN (SELECT id FROM receipt) AND name=$3 RETURNING id`,digest(body.proof),digest(device.endpoint),user.name)
+ return ack?send({ok:true}):send({},409)
 }
 if(route==='/push-test'){
  if(!user)return send({},401)
@@ -409,7 +416,11 @@ return async(req,res)=>{
  if(req.headers.host!==new URL(origin()).host||req.url.startsWith('/admin'))return send({},404)
  const processPayment=async job=>{
  const events=[]
- const result=await transaction(c=>payments.reconcile(c,job,services(c,events)))
+ const result=await transaction(async c=>{
+ const r=await payments.reconcile(c,job,services(c,events))
+ if(job.webhook&&r.id&&events.length)await c.query("INSERT INTO audit(stamp,actor,event,subject,detail) VALUES($1,'SasPay','Confirmation webhook',$2,$3)",[Date.now(),job.name,'Opération '+r.id])
+ return r
+ })
  for(const event of events)await alerts.deliver(pool,event).catch(()=>console.warn('Push deferred'))
  return result
  }
