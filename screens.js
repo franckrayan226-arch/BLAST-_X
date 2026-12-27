@@ -56,7 +56,11 @@ function bindEye(b){
  b.onclick=()=>{discreet=!discreet;localStorage.setItem('bxMask',discreet?'1':'0');showBalance();bindEye(eyeButton);if(panel.open&&currentView==='cash')page('cash')}
 }
 bindEye(eyeButton)
-document.querySelectorAll('.transfers button').forEach(b=>b.insertAdjacentHTML('afterbegin',transactionMark(b.dataset.page)))
+document.querySelectorAll('#homeFolio .transfers button').forEach(button=>{
+ const deposit=button.dataset.page==='deposit'
+ const arrow=deposit?'M12 3v12m-5-5 5 5 5-5':'M12 15V3m-5 5 5-5 5 5'
+ button.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="'+arrow+'"/><path opacity=".72" d="M3 15v2.5A3.5 3.5 0 0 0 6.5 21h11a3.5 3.5 0 0 0 3.5-3.5V15"/></svg>')
+})
 let currentView='',ticket=0,records
 const link=(k,n,g=k)=>'<button class="item" data-page="'+k+'">'+lineIcon(g)+'<span>'+n+'</span>'+icon('next')+'</button>'
 const item=(a,b)=>'<div class="item"><span>'+a+'</span><b>'+b+'</b></div>'
@@ -568,6 +572,13 @@ if(document.querySelector('main[data-intro]')){
  layer.style.cssText='position:absolute;left:0;top:0;pointer-events:none;z-index:4'
  document.body.append(layer)
  const surfaces=[document.querySelector('.board'),...document.querySelectorAll('#presets button')].map((node,i)=>({node,i,depth:.32+Math.random()*.25}))
+ const folio=document.getElementById('homeFolio')
+ if(folio){
+ // Keep the corners clear and leave a gap for the glint on the glass.
+ for(const [start,end,bottom] of [[.065,.49,false],[.53,.93,false],[.09,.31,true],[.66,.91,true]]){
+ surfaces.push({node:folio,i:surfaces.length,start,end,bottom,depth:bottom?.4:.65})
+ }
+ }
  const particles=[],flakes=[],motion=matchMedia('(prefers-reduced-motion: reduce)')
  let last=0,dirty=true,width=0,height=0
  const invalidate=()=>dirty=true
@@ -581,13 +592,19 @@ if(document.querySelector('main[data-intro]')){
  layer.width=Math.round(width*scale);layer.height=Math.round(height*scale);ctx.setTransform(scale,0,0,scale,0,0)
  for(const s of surfaces){
  const r=s.node.getBoundingClientRect()
+ if(s.node===folio){
+ s.x=r.left+scrollX+r.width*s.start
+ s.y=scrollY+(s.bottom?r.bottom-1:r.top+1)
+ s.w=r.width*(s.end-s.start)
+ continue
+ }
  s.x=r.left+scrollX+r.width*(s.i?.075:.064);s.y=r.top+scrollY+(s.i?2:r.height*.136);s.w=r.width*(s.i?.85:.872)
  }
  dirty=false
  }
  function shed(s){
  if(layer.hidden||s.depth<.04)return
- for(let i=0;i<(s.i?16:42);i++)particles.push({x:s.x+Math.random()*s.w,y:s.y-3,vx:Math.random()*120-60,vy:-Math.random()*85,r:1+Math.random()*3*s.depth,t:0})
+ for(let i=0;i<(s.node===folio?Math.ceil(s.w/5):s.i?16:42);i++)particles.push({x:s.x+Math.random()*s.w,y:s.y-3,vx:Math.random()*120-60,vy:-Math.random()*85,r:1+Math.random()*3*s.depth,t:0})
  s.depth=0
  }
  document.addEventListener('pointerdown',ev=>{
@@ -597,7 +614,7 @@ if(document.querySelector('main[data-intro]')){
  for(const s of surfaces)if(s.node.contains(ev.target)||(x>=s.x&&x<=s.x+s.w&&Math.abs(y-s.y)<12))shed(s)
  },{passive:true,capture:true})
  function cap(s){
- const h=s.depth*(s.i?7:11)
+ const h=s.depth*(s.node===folio?(s.bottom?4:8):s.i?7:11)
  if(h<.3)return
  const g=ctx.createLinearGradient(0,s.y-h,0,s.y+3)
  g.addColorStop(0,'#fff');g.addColorStop(.6,'#e5f4ff');g.addColorStop(1,'#94badb')
