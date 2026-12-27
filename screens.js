@@ -593,3 +593,33 @@ if(document.querySelector('main[data-intro]')){
  }
  setInterval(()=>frame(performance.now()),40)
 })()
+
+;(()=>{
+ const badge=document.createElement('span')
+ badge.id='walletTrend'
+ wallet.append(badge)
+ let data=null,version=0
+ function paint(){
+ badge.dataset.sign='flat'
+ if(discreet){badge.textContent='••••';badge.removeAttribute('title');return}
+ if(!data){badge.textContent='— · 24 h';return}
+ const n=Number(data.delta),base=Number(data.balance)-n
+ const pct=base>0?Math.abs(n)*100/base:0
+ const change=base>0?(pct>0&&pct<.01?'< 0,01':pct.toLocaleString('fr-FR',{maximumFractionDigits:2}))+' %':money(Math.abs(n))+' F'
+ badge.dataset.sign=n>0?'up':n<0?'down':'flat'
+ badge.textContent=(n>0?'↗ +'+change:n<0?'↘ −'+change:'→ 0 %')+' · 24 h'
+ badge.title='Variation sur 24 h, parties et opérations validées comprises'
+ }
+ async function update(){
+ const id=++version
+ if(discreet){data=null;paint();return}
+ try{const d=await api('/wallet-trend');if(id===version)data=d}catch{if(id===version)data=null}
+ paint()
+ }
+ paint()
+ window.addEventListener('ledgerchange',update)
+ eyeButton.addEventListener('click',()=>queueMicrotask(update))
+ setInterval(()=>{if(!document.hidden&&!discreet)update()},60000)
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)update()})
+ if(window.lastPosted!=null)update()
+})()

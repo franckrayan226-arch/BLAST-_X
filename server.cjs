@@ -315,6 +315,14 @@ if(route==='/state'||(route==='/choice'&&body))return send(await state(user.name
 if(route==='/messages')return send({messages:await query('SELECT * FROM inbox WHERE name=$1 ORDER BY id DESC LIMIT 30',user.name),key:alerts.key,active:!!await one('select 1 from bx_devices where sid=$1',token)})
 if(route==='/portrait')return send((await one('SELECT face FROM portraits WHERE name=$1',user.name))||{})
 if(route==='/ranking')return send(await standings(user.name))
+if(route==='/wallet-trend'){
+ const since=Date.now()-86400000
+ return send(await one(`SELECT balance,
+ coalesce((SELECT sum(pay-stake) FROM rounds WHERE name=$1 AND cycle>=$2),0)
+ +coalesce((SELECT sum(CASE WHEN kind='Dépôt' THEN amount ELSE -amount END)
+ FROM requests WHERE name=$1 AND status='Validée' AND reviewed>=$3),0) delta
+ FROM users WHERE name=$1`,user.name,Math.ceil((since-20000)/24000),since))
+}
 if(route==='/history'){
 let a=await state(user.name)
 let history=(await query('SELECT cycle,wire,stake,pay,balance,refunded,solo FROM rounds LEFT JOIN bx_admin_cycles USING(cycle) WHERE name=$1 ORDER BY cycle DESC LIMIT 100',user.name))
