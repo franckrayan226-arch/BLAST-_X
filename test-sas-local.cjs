@@ -32,7 +32,8 @@ async function api(p,b){
  const factor=await api('/factor',{password})
  const totp=new (require('otpauth').TOTP)({secret:factor.secret})
  const now=Date.now(),otp=totp.generate({timestamp:now-30000})
- assert((await api('/factor',{activate:true,otp})).ok)
+ const kit=await api('/factor',{activate:true,otp})
+ assert(kit.ok&&kit.spare&&kit.rescue!==kit.spare)
  const replay=await api('/request',{password,otp,kind:'Retrait',provider:'SasPay sandbox',amount:1000,ref:crypto.randomUUID()})
  assert(replay.retryPassword)
  // Remaining tests isolate the settlement logic after checking real enrollment and replay rejection.
@@ -104,6 +105,10 @@ async function api(p,b){
  assert.equal((await api('/state')).balance,49000)
  assert.equal(Number((await api('/state')).held),0)
  assert.equal((await (await sweep()).json()).checked,0)
+ assert((await api('/factor',{recover:true,rescue:kit.spare,password})).ok)
+ assert((await api('/factor',{recover:true,rescue:kit.rescue,password})).error)
+ const frozen=await api('/request',{...payout,password,ref:crypto.randomUUID()})
+ assert.match(frozen.error,/24 h/)
  require('./guard.cjs').verify=originalVerify
  process.env.SASPAY_TEST_KEY='sk_live_fixture'
  assert(!require('./saspay.cjs').enabled(name))

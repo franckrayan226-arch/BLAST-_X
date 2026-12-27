@@ -1,5 +1,6 @@
 const fs=require('fs'),crypto=require('crypto'),http=require('http'),path=require('path'),derive=require('util').promisify(crypto.scrypt)
 const port=Number(process.env.PORT||4386), host='127.0.0.1:'+port
+const emailService=require('./email.cjs')
 const payments=require('./payments.cjs')
 const guard=require('./guard.cjs')
 const sas=require('./saspay.cjs')
@@ -12,7 +13,7 @@ async function main(){
 const url=process.env.DATABASE_URL
 if(hosted&&(!url||!/^https:\/\/[^/]+$/.test(process.env.PUBLIC_ORIGIN||'')))throw Error('Configuration privée manquante')
 const pool=url?new(require('pg').Pool)({connectionString:url,max:4}):new(require('@electric-sql/pglite').PGlite)('./private-pg')
-const schema=fs.readFileSync(path.join(__dirname,'schema.sql'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'guard.sql'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'risk.sql'),'utf8')
+const schema=fs.readFileSync(path.join(__dirname,'schema.sql'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'guard.sql'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'risk.sql'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'email.sql'),'utf8')
 if(!url)await pool.exec(schema);else if(!hosted)await pool.query(schema)
 async function transaction(fn){
  if(!url)return pool.transaction(fn)
@@ -84,7 +85,12 @@ if(!error){
 ;(await query('UPDATE users SET balance=$1,cycle=$2,wire=$3,stake=$4,pay=$5 WHERE name=$6',u.balance,u.cycle,u.wire,u.stake,u.pay,u.name))
 return {...u,noticeId:(await one('SELECT max(id) id FROM inbox WHERE name=$1',name)).id||0,now,error,until:await paused(name)}
 }
-return {state,transfer,async handle(req,res,send){
+async function paymentAlert(name,alert){
+ const m=await one('INSERT INTO inbox(name,stamp,body) VALUES($1,$2,$3) RETURNING id',name,Date.now(),alert)
+ out.push({id:m.id,name,alert})
+ await audit('SasPay',alert,name)
+}
+return {state,transfer,paymentAlert,async handle(req,res,send){
 const go=url=>{res.writeHead(303,{Location:url});res.end()}
 res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
 
@@ -97,6 +103,10 @@ if(req.headers.origin!==origin()||req.headers['content-type']!=='application/jso
 let raw='';req.setEncoding('utf8');for await(let chunk of req){raw+=chunk;if(raw.length>2048)return send({},413)}
 body=JSON.parse(raw)
 if(!body||typeof body!=='object'||Array.isArray(body))return send({},400)
+if(route==='/email-code'){
+ const limit=(scope,max,global)=>require('./limits.cjs')(client.query.bind(client),req,'mail:'+scope,max,global)
+ return send(await emailService.request(one,limit,req,user,body))
+}
 if(route==='/push-receipt'){
  if(!user||typeof body?.proof!=='string'||!/^[0-9a-f]{64}$/.test(body.proof))return send({},403)
  const result=await one(`WITH ack AS (
@@ -132,9 +142,11 @@ if(route==='/factor'&&user&&body){
  const auth=await one('SELECT salt,hash FROM users WHERE name=$1 FOR UPDATE',name)
  if(!await one('SELECT 1 FROM sessions WHERE name=$1 AND token=$2 AND expiry>$3',name,token,Date.now()))return send({},401)
  const issue=async()=>{
- const raw=crypto.randomBytes(16).toString('hex')
- await one('UPDATE bx_guard SET recovery_hash=$2 WHERE name=$1 AND active RETURNING name',name,digest('factor:'+name+':'+raw))
- return send({ok:true,rescue:raw.match(/.{4}/g).join('-')})
+ const codes=Array.from({length:2},()=>crypto.randomBytes(16).toString('hex'))
+ const hashes=codes.map(raw=>digest('factor:'+name+':'+raw))
+ if(!await one('UPDATE bx_guard SET recovery_hash=$2 WHERE name=$1 AND active RETURNING name',name,hashes.join(':')))return send({error:'Activation requise.'},409)
+ const [rescue,spare]=codes.map(raw=>raw.match(/.{4}/g).join('-'))
+ return send({ok:true,rescue,spare})
  }
  if(body.activate===true){
  if(!await guard.verify(one,name,body.otp,true))return send({error:'Code incorrect ou expiré.'})
@@ -142,13 +154,28 @@ if(route==='/factor'&&user&&body){
  return await issue()
  }
  if(typeof body.password!=='string'||body.password.length>128||!crypto.timingSafeEqual(await key(body.password,auth.salt),auth.hash))return send({error:'Mot de passe incorrect.'})
+ if(body.bindEmail===true){
+ if(await one('SELECT 1 FROM bx_guard WHERE name=$1 AND active',name)&&!await guard.verify(one,name,body.otp))return send({error:'Code Authenticator requis.'})
+ if(!await emailService.verify(one,'bind',name,body))return send({error:'Code e-mail invalide ou expiré.'})
+ const saved=await one('INSERT INTO bx_verified_email(name,fingerprint) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING name',name,emailService.fingerprint(emailService.mail.normalize(body.email)))
+ if(!saved)return send({error:'Une adresse est déjà associée.'})
+ await audit('Sécurité','Adresse vérifiée',name)
+ const alert='Une adresse de récupération a été associée à ton compte.'
+ const m=await one('INSERT INTO inbox(name,stamp,body) VALUES($1,$2,$3) RETURNING id',name,Date.now(),alert)
+ out.push({id:m.id,name,alert})
+ return send({ok:true})
+ }
  if(body.recover===true||body.rotate===true){
  if(body.recover===true){
  const raw=String(body.rescue||'').toLowerCase().replace(/[ -]/g,'')
- if(!/^[0-9a-f]{32}$/.test(raw)||!await one('DELETE FROM bx_guard WHERE name=$1 AND active AND recovery_hash=$2 RETURNING name',name,digest('factor:'+name+':'+raw)))return send({error:'Code invalide ou déjà utilisé.'})
+ if(body.mailCode){
+ if(!await emailService.verify(one,'factor',name,body))return send({error:'Code e-mail invalide ou expiré.'})
+ await query('DELETE FROM bx_guard WHERE name=$1',name)
+ }else if(!/^[0-9a-f]{32}$/.test(raw)||!await one("DELETE FROM bx_guard WHERE name=$1 AND active AND $2=ANY(string_to_array(recovery_hash,':')) RETURNING name",name,digest('factor:'+name+':'+raw)))return send({error:'Code invalide ou déjà utilisé.'})
  await query('DELETE FROM sessions WHERE name=$1 AND token<>$2',name,token)
+ await audit('Sécurité','Gel retrait après récupération',name)
  }else if(!await guard.verify(one,name,body.otp))return send({error:'Saisis un nouveau code Authenticator.'})
- const alert=body.recover?'Double vérification réinitialisée. Configure ton nouveau téléphone avant tout retrait.':'Nouveau code de secours de retrait créé. L’ancien est annulé.'
+ const alert=body.recover?'Double vérification réinitialisée. Retraits suspendus 24 h. Configure ton nouveau téléphone.':'Nouveau code de secours de retrait créé. L’ancien est annulé.'
  const m=await one('INSERT INTO inbox(name,stamp,body) VALUES($1,$2,$3) RETURNING id',name,Date.now(),alert)
  out.push({id:m.id,name,alert})
  await audit('Sécurité',alert,name)
@@ -183,6 +210,7 @@ if(route==='/request'&&user&&body){
  return send({error:'Vérifie ton mot de passe.',retryPassword:true})
  }
  if(!await one('SELECT 1 FROM sessions WHERE name=$1 AND token=$2 AND expiry>$3',user.name,token,Date.now()))return send({},401)
+ if(await one("SELECT 1 FROM audit WHERE subject=$1 AND actor='Sécurité' AND event IN ('Gel retrait après récupération','Mot de passe réinitialisé') AND stamp>$2",user.name,Date.now()-86400000))return send({error:'Retraits suspendus pendant 24 h après récupération du compte.'})
  if(!await guard.verify(one,user.name,body.otp)){
  if(await limit(run,req,'risk-alert|'+user.name,2,true)&&!await limit(run,req,'risk-sent|'+user.name,1,true)){
  const alert='Plusieurs codes de retrait refusés. Vérifie tes sessions.'
@@ -228,16 +256,19 @@ if(route==='/backup'){
 }
 if(route==='/recover'){
  const code=String(body.code||'').trim().toLowerCase().replace(/[- ]/g,'')
- if(typeof name!=='string'||typeof pw!=='string'||pw.length<10||pw.length>128||!/^[0-9a-f]{32}$/.test(code))return send(resetError,400)
+ const viaEmail=!!body.mailCode
+ if(typeof name!=='string'||typeof pw!=='string'||pw.length<10||pw.length>128||(!viaEmail&&!/^[0-9a-f]{32}$/.test(code)))return send(resetError,400)
  const hash=digest(code)
- if(!(await one('SELECT 1 FROM recovery WHERE name=$1 AND hash=$2',name,hash)))return send(resetError,400)
+ if(viaEmail?!await emailService.verify(one,'recover',name,body):!(await one('SELECT 1 FROM recovery WHERE name=$1 AND hash=$2',name,hash)))return send(resetError,400)
  const salt=newSalt(),next=await key(pw,salt)
  
  try{
-  if(!(await query('DELETE FROM recovery WHERE name=$1 AND hash=$2 RETURNING name',name,hash)).length){return send(resetError,400)}
+  if(viaEmail)await query('DELETE FROM recovery WHERE name=$1',name)
+  else if(!(await query('DELETE FROM recovery WHERE name=$1 AND hash=$2 RETURNING name',name,hash)).length){return send(resetError,400)}
 ;(await query('UPDATE users SET salt=$1,hash=$2 WHERE name=$3',salt,next,name))
 ;(await query('DELETE FROM sessions WHERE name=$1 ',name))
-  await audit('Compte','Mot de passe réinitialisé',name)
+  await audit('Sécurité','Mot de passe réinitialisé',name)
+ await one('INSERT INTO inbox(name,stamp,body) VALUES($1,$2,$3) RETURNING id',name,Date.now(),'Mot de passe réinitialisé. Retraits suspendus 24 h.')
   
  }catch(e){throw e}
  return send({ok:true})
@@ -247,9 +278,12 @@ let row=(await one('SELECT name,salt,hash FROM users WHERE lower(name)=lower($1)
 if(row)name=row.name
 if(row&&(await one('SELECT salt FROM users WHERE name=$1',name))?.salt!==salt)return send({error:'Réessaie.'},409)
 if(route==='/register'){
+const withMail=!!body.email||!!body.mailCode
+if(withMail&&!await emailService.verify(one,'register',name,body))return send({error:'Code e-mail invalide ou expiré.'},400)
 let code=body.ref
 if(code&&(typeof code!=='string'||!await read(code)))return send({error:'Code de parrainage inconnu.'},400)
 if(!(await query('INSERT INTO users(name,salt,hash) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING name',name,salt,hash)).length)return send({error:'Pseudo déjà utilisé.'},409)
+if(withMail)await query('INSERT INTO bx_verified_email(name,fingerprint) VALUES($1,$2)',name,emailService.fingerprint(emailService.mail.normalize(body.email)))
 if(code)code=(await read(code)).name
 if(code)(await query('INSERT INTO invites VALUES($1,$2)',name,code))
 }else if(!row||!crypto.timingSafeEqual(hash,row.hash))return send({error:'Identifiants incorrects.'},401)
@@ -367,7 +401,7 @@ return async(req,res)=>{
  const processPayment=async job=>{
  const events=[]
  const result=await transaction(c=>payments.reconcile(c,job,services(c,events)))
- if(events.length)await alerts.deliver(pool,events[0]).catch(()=>console.warn('Push deferred'))
+ for(const event of events)await alerts.deliver(pool,event).catch(()=>console.warn('Push deferred'))
  return result
  }
  if(req.url==='/reconcile')return await payments.sweep(req,send,pool,processPayment)
@@ -377,7 +411,7 @@ return async(req,res)=>{
  await transaction(c=>services(c,out).handle(req,res,(obj,status)=>{reply=[obj,status]}))
  if(reply?.[0]?.processPayment)return send(await processPayment(reply[0].processPayment))
  if(out.length){
- const delivery=await alerts.deliver(pool,out[0])
+ const [delivery]=await Promise.all(out.map(event=>alerts.deliver(pool,event).catch(()=>'Interne')))
  if(out[0].device&&reply)Object.assign(reply[0],{delivery,testId:out[0].id})
  }
  if(reply)send(...reply)

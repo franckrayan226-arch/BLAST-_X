@@ -18,11 +18,12 @@ async function prepare(one,name,b){
  }
  return {processPayment:{name,ref:b.ref}}
 }
-async function reconcile(c,{name,ref},services){
+async function reconcile(c,{name,ref,verifyOnly=false},services){
  const one=async(q,...a)=>(await c.query(q,a)).rows[0]
  if(!sas.enabled(name))return {error:'Compte de test non configuré.'}
  const row=await one('SELECT *,created<now()-interval \'1 hour\' stale FROM bx_sas_tests WHERE name=$1 AND ref=$2 FOR UPDATE',name,ref)
  if(!row)return {error:'Référence inconnue.'}
+ if(verifyOnly&&!row.external_id)return pending
  const [kind,amount,network,scenario]=JSON.parse(row.params)
  const b={name,ref,kind,amount,network,scenario,provider:'SasPay sandbox'}
  let status=row.status
@@ -38,6 +39,10 @@ async function reconcile(c,{name,ref},services){
  await one('UPDATE bx_sas_tests SET external_id=$3,status=$4,checked=now() WHERE name=$1 AND ref=$2 RETURNING ref',name,ref,result.id,status)
  }
  if(status==='PENDING')return pending
+ if(status!==row.status&&['MISMATCH','FAILED','EXPIRED','CANCELLED'].includes(status)){
+ const text=status==='MISMATCH'?'Écart à vérifier. Évite de refaire cette opération.':'Opération non aboutie. Consulte ton portefeuille.'
+ await services.paymentAlert?.(name,kind+' · '+text)
+ }
  if(status==='MISMATCH')return {pending:false,error:'Écart SasPay à contrôler.'}
  if(row.reserved){
  await one('UPDATE users SET held=held-$2 WHERE name=$1 RETURNING name',name,row.reserved)
@@ -60,7 +65,9 @@ async function webhook(req,send,pool,processPayment){
  for await(const part of req){size+=part.length;if(size>65536)return send({},413);chunks.push(Buffer.from(part))}
  const raw=Buffer.concat(chunks)
  if(!valid(raw,req.headers,process.env.SASPAY_WEBHOOK_SECRET))return send({},401)
- const body=JSON.parse(raw.toString())
+ let body
+ try{body=JSON.parse(raw.toString())}catch{return send({},400)}
+ if(!body||typeof body.event!=='string')return send({},400)
  if(body.event==='webhook.test')return send({ok:true})
  if(!/^(transaction|settlement|payout)\./.test(body.event))return send({ok:true})
  const id=body.data?.id
@@ -68,7 +75,10 @@ async function webhook(req,send,pool,processPayment){
  if(!rows.length&&body.event.startsWith('settlement.')){
  rows.push(...(await pool.query("SELECT name,ref FROM bx_sas_tests WHERE status='PENDING' AND params::jsonb->>0='Retrait' ORDER BY checked NULLS FIRST LIMIT 2")).rows)
  }
- for(const row of rows)await processPayment(row)
+ for(const row of rows){
+ const result=await processPayment({...row,verifyOnly:true})
+ if(result.pending)return send({pending:true},503)
+ }
  return send({ok:true})
 }
 async function sweep(req,send,pool,processPayment){
@@ -79,13 +89,18 @@ async function sweep(req,send,pool,processPayment){
  WHERE name=$1 AND external_id IS NOT NULL AND
  ((status='PENDING' AND coalesce(checked,created)<now()-interval '1 minute')
  OR (status='SUCCESS' AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.name=t.name AND r.ref=t.ref)))
- ORDER BY checked NULLS FIRST,created LIMIT 8`,[process.env.SASPAY_TEST_PLAYER])
+ ORDER BY checked NULLS FIRST,created LIMIT 48`,[process.env.SASPAY_TEST_PLAYER])
  let errors=0
- for(const row of rows){
- try{const r=await processPayment(row);if(r.error&&!r.pending)errors++}
+ const deadline=Date.now()+44000
+ let checked=0
+ for(let i=0;i<rows.length&&Date.now()<deadline;i+=2){
+ await Promise.all(rows.slice(i,i+2).map(async row=>{
+ checked++
+ try{const r=await processPayment({...row,verifyOnly:true});if(r.error&&!r.pending)errors++}
  catch{errors++}
+ }))
  }
- console.info('sandbox reconciliation',rows.length,errors)
- return send({checked:rows.length,errors},errors?503:200)
+ console.info('sandbox reconciliation',checked,errors)
+ return send({checked,errors},errors||checked<rows.length?503:200)
 }
 module.exports={sweep,prepare,reconcile,webhook,valid}

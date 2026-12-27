@@ -17,6 +17,12 @@ async function deliver(db,msg){
  if(!valid(s))throw Error('Abonnement incorrect')
  await (await import("web-push")).sendNotification(s,JSON.stringify({body:msg.alert,proof:msg.proof}),{TTL:300,timeout:3500,vapidDetails:{subject:'https://niiva.site',...keys}})
  }))
+ for(const [i,r] of results.entries()){
+ if(r.status==='rejected'&&[404,410].includes(r.reason?.statusCode)){
+ const s=rows[i].subscription
+ await db.query('DELETE FROM bx_devices WHERE endpoint=$1 AND name=$2 AND subscription=$3::jsonb',[s.endpoint,msg.name,JSON.stringify(s)]).catch(()=>{})
+ }
+ }
  const n=results.filter(r=>r.status==='fulfilled').length
  const delivery=n?'Interne · Push accepté '+n+'/'+rows.length:'Interne · Échec push'
  await db.query("update inbox set delivery=$1 where id=$2 and delivery='Interne'",[delivery,msg.id])

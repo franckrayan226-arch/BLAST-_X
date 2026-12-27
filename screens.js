@@ -233,22 +233,49 @@ if(k==='profile'){
  return
 }
 if(k==='security'){
- header('Sécurité du compte','<button class="secondary" id="disconnectOthers">Fermer mes autres sessions</button><p role="status" id="sessionsNote"></p><div class="card"><h3>Code de secours</h3><p>Crée un code personnel pour réinitialiser ton mot de passe. Chaque nouveau code remplace le précédent.</p><form id="safeForm"><label>Mot de passe actuel<input type="password" autocomplete="current-password" id="currentPass" minlength="10" maxlength="128" required></label><button class="primary">Générer un code</button></form><p role="status" id="safeNote"></p></div><p>Si tu oublies ton mot de passe sans avoir conservé un code, la récupération sera impossible.</p>','profile')
+ header('Sécurité du compte','<button class="secondary" id="disconnectOthers">Fermer mes autres sessions</button><p role="status" id="sessionsNote"></p><div class="card"><h3>Code de secours</h3><p>Crée un code personnel pour réinitialiser ton mot de passe. Chaque nouveau code remplace le précédent.</p><form id="safeForm"><label>Mot de passe actuel<input type="password" autocomplete="current-password" id="currentPass" minlength="10" maxlength="128" required></label><button class="primary">Générer un code</button></form><p role="status" id="safeNote"></p></div><p>Conserve ton code de secours. Vérifie aussi ton adresse e-mail avant de perdre ton téléphone.</p>','profile')
  const card=document.createElement('section')
  card.className='card'
  card.innerHTML='<h3>Double vérification des retraits</h3><p>Utilise une application comme Google Authenticator. Garde une copie privée de la clé. Le code de secours du compte ne remplace pas ce second facteur.</p><div id="setupStep"><input id="factorPw" type="password" autocomplete="current-password" placeholder="Mot de passe"><button class="secondary" id="setupStart">Configurer</button></div><p role="status" id="setupNote"></p>'
  $('disconnectOthers').before(card)
+ const recovery=document.createElement('section')
+ recovery.className='card'
+ recovery.innerHTML='<h3>Adresse de secours</h3><p>Vérifie ton adresse avant de perdre ton téléphone. Après une récupération, les retraits sont suspendus 24 h.</p><select id="emailAction"><option value="bind">Associer mon adresse</option><option value="factor">J’ai perdu mon téléphone et mon code</option></select><input type="email" id="recoveryMail" placeholder="Adresse e-mail"><button class="secondary" id="getPin">Envoyer le code</button><input inputmode="numeric" id="verifyPin" maxlength="10" placeholder="Code e-mail · 10 chiffres"><input type="password" id="verifyPassword" autocomplete="current-password" placeholder="Mot de passe actuel"><input inputmode="numeric" id="verifyTotp" maxlength="6" placeholder="Authenticator si activé"><button class="primary" id="bindMail">Vérifier mon adresse</button><p id="mailNote" role="status"></p>'
+ card.before(recovery)
+ $('emailAction').onchange=()=>{
+ const reset=$('emailAction').value==='factor'
+ $('verifyPin').value='';$('verifyTotp').hidden=reset
+ $('bindMail').textContent=reset?'Réinitialiser la sécurité des retraits':'Vérifier mon adresse'
+ }
+ async function emailAction(send){
+ const purpose=$('emailAction').value,email=$('recoveryMail').value
+ const data=send?{purpose,email}:{email,password:$('verifyPassword').value,otp:$('verifyTotp').value,mailCode:$('verifyPin').value,bindEmail:purpose==='bind',recover:purpose==='factor'}
+ if(!send){$('verifyPassword').value=$('verifyPin').value=$('verifyTotp').value=''}
+ try{
+ const r=await api(send?'/email-code':'/factor',data)
+ if(id!==ticket)return
+ $('mailNote').textContent=r.error||r.notice||(purpose==='bind'?'Adresse vérifiée.':'Réinitialisation terminée. Configure à nouveau Authenticator.')
+ if(r.ok&&purpose==='factor')page('security')
+ }catch{if(id===ticket)$('mailNote').textContent='Service indisponible.'}
+ }
+ $('getPin').onclick=()=>emailAction(true)
+ $('bindMail').onclick=()=>emailAction(false)
  const showRescue=r=>{
  const step=$('setupStep')
- step.innerHTML='<p>Double vérification active. Conserve ce code de secours hors du téléphone. Il ne sera affiché qu’une fois et remplace le précédent.</p><code style="display:block;overflow-wrap:anywhere;user-select:all"></code><button class="secondary">Je l’ai conservé</button>'
+ step.innerHTML='<p>Double vérification active. Conserve ces deux codes séparément, dont un sur papier hors du téléphone. Utiliser un code invalide les deux. Ils remplacent les anciens et ne seront affichés qu’une fois.</p><code style="display:block;overflow-wrap:anywhere;user-select:all"></code><button class="secondary">Je l’ai conservé</button>'
  step.querySelector('code').textContent=r.rescue
+ if(r.spare){
+ const spare=step.querySelector('code').cloneNode(false)
+ spare.textContent=r.spare
+ step.querySelector('code').after(spare)
+ }
  step.querySelector('button').onclick=()=>page('security')
  }
  api('/history').then(h=>{
  if(id!==ticket||!h.factor)return
  $('setupStep').innerHTML='<p>Activée ✓</p><button class="secondary" id="rotateFactor">Créer un code de secours</button><button class="secondary" id="lostFactor">Téléphone perdu ?</button><div id="rescueForm"></div>'
  function form(recover){
- $('rescueForm').innerHTML='<p>'+(recover?'Utilise le code de secours des retraits. Les autres sessions seront fermées et il faudra configurer ton nouveau téléphone.':'Remplace le code précédent avec ton mot de passe et un code Authenticator.')+'</p><input type="password" id="rescuePassword" placeholder="Mot de passe" autocomplete="current-password"><input id="rescueValue" placeholder="'+(recover?'Code de secours des retraits':'Code Authenticator')+'" autocomplete="off"><button class="primary" id="confirmRescue">'+(recover?'Réinitialiser la double vérification':'Créer mon code')+'</button>'
+ $('rescueForm').innerHTML='<p>'+(recover?'Utilise un des codes de secours des retraits. Les deux seront annulés et les retraits suspendus 24 h. Les autres sessions seront fermées et il faudra configurer ton nouveau téléphone.':'Remplace le code précédent avec ton mot de passe et un code Authenticator.')+'</p><input type="password" id="rescuePassword" placeholder="Mot de passe" autocomplete="current-password"><input id="rescueValue" placeholder="'+(recover?'Code de secours des retraits':'Code Authenticator')+'" autocomplete="off"><button class="primary" id="confirmRescue">'+(recover?'Réinitialiser la double vérification':'Créer mon code')+'</button>'
  $('confirmRescue').onclick=async()=>{
  const password=$('rescuePassword').value,value=$('rescueValue').value.trim()
  $('rescuePassword').value=$('rescueValue').value=''
