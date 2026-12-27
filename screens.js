@@ -50,16 +50,25 @@ const eyeButton=document.createElement('button')
 eyeButton.id='gameEye'
 wallet.after(eyeButton)
 function bindEye(b){
- b.innerHTML=icon('eye')
- b.classList.toggle('masked',discreet)
+ if(b===eyeButton){
+ const line=discreet?'M3 10Q12 20 21 10M5.6 12.4l-1.8 2.4M12 15v2.8M18.4 12.4l1.8 2.4':'M2 12Q12 -.5 22 12Q12 24.5 2 12Z'
+ b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="'+line+'"/>'+(discreet?'':'<circle cx="12" cy="12" r="2.7"/>')+'</svg>'
+ }else b.innerHTML=icon('eye')
+ b.classList.toggle('masked',discreet&&b!==eyeButton)
  b.setAttribute('aria-label',discreet?'Afficher le solde':'Masquer le solde')
  b.onclick=()=>{discreet=!discreet;localStorage.setItem('bxMask',discreet?'1':'0');showBalance();bindEye(eyeButton);if(panel.open&&currentView==='cash')page('cash')}
 }
 bindEye(eyeButton)
 document.querySelectorAll('#homeFolio .transfers button').forEach(button=>{
  const deposit=button.dataset.page==='deposit'
- const arrow=deposit?'M12 3v12m-5-5 5 5 5-5':'M12 15V3m-5 5 5-5 5 5'
- button.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="'+arrow+'"/><path opacity=".72" d="M3 15v2.5A3.5 3.5 0 0 0 6.5 21h11a3.5 3.5 0 0 0 3.5-3.5V15"/></svg>')
+ const sign=deposit?'M19 21h6m-3-3v6':'M19 21h6'
+ button.insertAdjacentHTML('afterbegin',`<svg aria-hidden="true" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+ <rect x="4" y="5" width="20" height="13" rx="3.4" transform="rotate(-12 14 11.5)" fill="currentColor" opacity=".27"/>
+ <rect x="2" y="9" width="22" height="14" rx="3.5" fill="#1c3953"/>
+ <circle cx="13" cy="16" r="3" fill="currentColor" fill-opacity=".15"/>
+ <path d="M5.5 16h.7M19.8 16h.7" opacity=".75"/>
+ <circle cx="22" cy="21" r="6.2" stroke="#142c44" stroke-width="1.6" fill="currentColor"/>
+ <path d="${sign}" stroke="#10273c" stroke-width="1.65"/></svg>`)
 })
 let currentView='',ticket=0,records
 const link=(k,n,g=k)=>'<button class="item" data-page="'+k+'">'+lineIcon(g)+'<span>'+n+'</span>'+icon('next')+'</button>'
