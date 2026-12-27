@@ -2,18 +2,26 @@ const crypto=require('node:crypto')
 const {selection}=require('./engine.cjs')
 const settle=require('./settle.cjs')
 module.exports=function live(pool,transaction,services,origin){
- let queue=[],busy=false,lastScan=0
+ const reads={queue:[],busy:false},writes={queue:[],busy:false}
+ let scanned=-1,scan
+ async function catchUp(now,force=false){
+ const due=Math.floor((now-20000)/24000)
+ if(scan)await scan
+ if(!force&&scanned>=due)return
+ if(!scan)scan=(async()=>{
+ // Pay the same cycles using the original settlement transaction and locks.
+ for(let k=0;k<4;k++){
+ const r=await pool.query('SELECT cycle FROM users WHERE wire>=0 AND pay<0 AND cycle<=$1 ORDER BY cycle LIMIT 1',[due])
+ if(!r.rows.length){scanned=due;return}
+ await transaction(c=>settle(c,now,r.rows[0].cycle))
+ }
+ })().finally(()=>{scan=null})
+ await scan
+ }
  async function batch(items){
  const now=Date.now(),cycle=Math.floor(now/24000)
- const writing=items.some(i=>i.body)
- if(now-lastScan>=2000||Math.floor((lastScan-20000)/24000)<Math.floor((now-20000)/24000)){
- let n
- for(let k=0;k<4;k++){
-  n=await transaction(c=>settle(c,now))
-  if(!n)break
- }
- lastScan=n?0:now
- }
+ const writing=!!items[0].body
+ await catchUp(now)
  async function processBatch(c){
  if(writing)await c.query('SELECT pg_advisory_xact_lock_shared($1::bigint)',[cycle])
  const {rows}=await c.query(`SELECT s.token,u.name,u.balance,u.held,u.cycle,u.wire,u.stake,u.pay,
@@ -70,29 +78,28 @@ module.exports=function live(pool,transaction,services,origin){
  await new Promise(resolve=>setTimeout(resolve,10+crypto.randomInt(25)))
  }
  }
+ const pending=[]
  for(let j=0;j<items.length;j++){
- const i=items[j]
- if(answers[j])i.send(...answers[j])
- else await transaction(async c=>{
- const r=await c.query('SELECT name FROM sessions WHERE token=$1 AND expiry>$2',[i.token,Date.now()])
- if(!r.rows.length)return [{},401]
- return [await services(c).state(r.rows[0].name,i.body)]
- }).then(a=>i.send(...a))
+ if(answers[j])items[j].send(...answers[j])
+ else pending.push(items[j])
+ }
+ if(pending.length){
+ // Only unresolved entries reach this retry. No changes were written for them.
+ await catchUp(Date.now(),true)
+ items=pending
+ const fresh=writing?await transaction(processBatch):await processBatch(pool)
+ pending.forEach((item,i)=>fresh[i]?item.send(...fresh[i]):item.send({error:'Réessayer'},503))
  }
  }
- async function drain(){
- while(queue.length){
- // Keep polling requests out of write transactions and preserve FIFO per class.
- const writes=[],reads=[]
- for(const item of queue)(item.body?writes:reads).push(item)
- const items=writes.length?writes.splice(0,512):reads.splice(0,512)
- queue=writes.concat(reads)
- try{await batch(items)}catch(e){
+ async function drain(lane){
+ while(lane.queue.length){
+ const items=lane.queue.splice(0,1280)
+  try{await batch(items)}catch(e){
  console.error('batch',e.code||e.message)
  for(const i of items)if(!i.res.headersSent)i.send({error:'Réessayer'},503)
  }
  }
- busy=false
+ lane.busy=false
  }
  return async(req,res,send)=>{
  const token=req.headers.cookie?.match(/(?:^|; *)bx4=([a-f0-9]{64})(?:;|$)/)?.[1]
@@ -106,10 +113,11 @@ module.exports=function live(pool,transaction,services,origin){
  if(!body||typeof body!=='object'||Array.isArray(body))return send({},400)
  }else if(req.method!=='GET')return send({},405)
  const received=Date.now()
- if(queue.length>=4096)return send({error:'Serveur occupé'},503)
+ const lane=body?writes:reads
+ if(reads.queue.length+writes.queue.length>=4096)return send({error:'Serveur occupé'},503)
  return new Promise(resolve=>{
- queue.push({token:crypto.createHash('sha256').update(token).digest('hex'),body,received,res,send:(...args)=>{send(...args);resolve()}})
- if(!busy){busy=true;setTimeout(drain,6)}
+ lane.queue.push({token:crypto.createHash('sha256').update(token).digest('hex'),body,received,res,send:(...args)=>{send(...args);resolve()}})
+ if(!lane.busy){lane.busy=true;setTimeout(()=>drain(lane),body?12:22)}
  })
  }
 }

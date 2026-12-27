@@ -44,7 +44,7 @@ for(const u of users){const r=rows.find(r=>r.name===u.name);if(!r){if(u.ok)bad++
  if(!u.ok||r.stake!==u.stake||r.wire!==u.wire||+r.actual!==50000+r.pay-r.stake||+r.balance!==+r.actual)bad++
  stakes+=r.stake;paid+=r.pay;wins+=Number(r.pay>r.stake)}
 for(const u of users)u.agent.destroy()
-const report={n,burst,cycle,accepted,closed,errors,settledInWindow:settled.length,resultDelivered:stats(settled),recorded:rows.length,bad,stakes,paid,wins,net:stakes-paid,rtp:paid/stakes,lag:stats(lag),...Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,stats(a)]))}
+const report={n,burst,cycle,accepted,closed,errors,observed:settled.length,settledInWindow:settled.filter(t=>t<4000).length,resultDelivered:stats(settled),recorded:rows.length,bad,stakes,paid,wins,net:stakes-paid,rtp:paid/stakes,lag:stats(lag),...Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,stats(a)]))}
 console.log(JSON.stringify(report));logs.push(report);fs.writeFileSync('final.json',JSON.stringify(logs,null,2))
 }
 ;(async()=>{
@@ -54,10 +54,10 @@ for(const f of ['schema.sql','risk.sql','guard.sql'])await db.query(fs.readFileS
 const server=require('child_process').spawn(process.execPath,['server.cjs'],{env:{...process.env,PORT:'4507',VERCEL:'1',DATABASE_URL:url,PUBLIC_ORIGIN:origin},stdio:['ignore','pipe','inherit']})
 try{await new Promise(r=>server.stdout.once('data',r))
 
-for(const n of [10,100,1000])await run(n)
+for(const n of [10,100,1000])await run(n,'independent')
 await run(1000,true)
 await run(1000,'late')
-if(logs.some(r=>r.bad||r.recorded!==r.accepted||r.paid+r.net!==r.stakes||r.accepted>1&&r.net!==r.stakes*3/20||r.burst!=='late'&&r.accepted!==r.n))throw Error('Check run results')
+if(logs.some(r=>Object.keys(r.errors).length||r.bad||r.recorded!==r.accepted||r.paid+r.net!==r.stakes||r.accepted>1&&r.net!==r.stakes*3/20||r.burst!=='late'&&(r.accepted!==r.n||r.settledInWindow!==r.n)))throw Error('Check run results')
 
 }finally{server.kill();await db.end()}
 })().catch(e=>{console.error(e.message);process.exit(1)})
