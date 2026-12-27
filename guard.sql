@@ -5,3 +5,5 @@ INSERT INTO bx_switch(singleton) VALUES(true) ON CONFLICT DO NOTHING;
 DO $$ BEGIN IF EXISTS(SELECT FROM pg_roles WHERE rolname='bx_console_v1') THEN
  GRANT SELECT,UPDATE(paused) ON bx_switch TO bx_console_v1;
 END IF; END $$;
+
+ALTER TABLE bx_guard ADD COLUMN IF NOT EXISTS recovery_hash text;

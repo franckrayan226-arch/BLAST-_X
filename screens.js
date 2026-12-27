@@ -238,7 +238,32 @@ if(k==='security'){
  card.className='card'
  card.innerHTML='<h3>Double vérification des retraits</h3><p>Utilise une application comme Google Authenticator. Garde une copie privée de la clé. Le code de secours du compte ne remplace pas ce second facteur.</p><div id="setupStep"><input id="factorPw" type="password" autocomplete="current-password" placeholder="Mot de passe"><button class="secondary" id="setupStart">Configurer</button></div><p role="status" id="setupNote"></p>'
  $('disconnectOthers').before(card)
- api('/history').then(h=>{if(id===ticket&&h.factor)$('setupStep').textContent='Activée ✓'}).catch(()=>{})
+ const showRescue=r=>{
+ const step=$('setupStep')
+ step.innerHTML='<p>Double vérification active. Conserve ce code de secours hors du téléphone. Il ne sera affiché qu’une fois et remplace le précédent.</p><code style="display:block;overflow-wrap:anywhere;user-select:all"></code><button class="secondary">Je l’ai conservé</button>'
+ step.querySelector('code').textContent=r.rescue
+ step.querySelector('button').onclick=()=>page('security')
+ }
+ api('/history').then(h=>{
+ if(id!==ticket||!h.factor)return
+ $('setupStep').innerHTML='<p>Activée ✓</p><button class="secondary" id="rotateFactor">Créer un code de secours</button><button class="secondary" id="lostFactor">Téléphone perdu ?</button><div id="rescueForm"></div>'
+ function form(recover){
+ $('rescueForm').innerHTML='<p>'+(recover?'Utilise le code de secours des retraits. Les autres sessions seront fermées et il faudra configurer ton nouveau téléphone.':'Remplace le code précédent avec ton mot de passe et un code Authenticator.')+'</p><input type="password" id="rescuePassword" placeholder="Mot de passe" autocomplete="current-password"><input id="rescueValue" placeholder="'+(recover?'Code de secours des retraits':'Code Authenticator')+'" autocomplete="off"><button class="primary" id="confirmRescue">'+(recover?'Réinitialiser la double vérification':'Créer mon code')+'</button>'
+ $('confirmRescue').onclick=async()=>{
+ const password=$('rescuePassword').value,value=$('rescueValue').value.trim()
+ $('rescuePassword').value=$('rescueValue').value=''
+ try{
+ const r=await api('/factor',{password,...(recover?{recover:true,rescue:value}:{rotate:true,otp:value})})
+ if(id!==ticket)return
+ $('setupNote').textContent=r.error||''
+ if(r.rescue)showRescue(r)
+ else if(r.ok)page('security')
+ }catch{if(id===ticket)$('setupNote').textContent='Réessaie plus tard.'}
+ }
+ }
+ $('rotateFactor').onclick=()=>form(false)
+ $('lostFactor').onclick=()=>form(true)
+ }).catch(()=>{})
  $('setupStart').onclick=async()=>{
  const perform=async payload=>{
  try{
@@ -246,7 +271,7 @@ if(k==='security'){
  if(id!==ticket)return
  $('setupNote').textContent=r.error||''
  if(r.error)return
- if(r.ok){$('setupStep').textContent='Activée ✓ · Utilise le prochain code pour retirer.';return}
+ if(r.rescue){showRescue(r);return}
  $('setupStep').innerHTML='<p>Scanne ce QR ou saisis la clé dans ton application. Confirme dans les 10 minutes.</p><img alt="QR privé" style="width:180px;max-width:100%"><code style="display:block;overflow-wrap:anywhere"></code><input autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="Code à 6 chiffres" id="setupOtp"><button class="primary" id="setupFinish">Activer</button>'
  card.querySelector('img').src=r.qr;card.querySelector('code').textContent=r.secret
  $('setupFinish').onclick=()=>perform({activate:true,otp:$('setupOtp').value.trim()})
@@ -490,3 +515,81 @@ if(document.querySelector('main[data-intro]')){
  const loader=document.getElementById('loading')
  if(loader){const observer=new MutationObserver(()=>{if(!loader.isConnected){observer.disconnect();intro()}});observer.observe(loader.parentNode,{childList:true})}else intro()
 }
+
+// Settling snow is visual only. Native controls keep their own pointer events.
+;(()=>{
+ const layer=document.createElement('canvas'),ctx=layer.getContext('2d')
+ if(!ctx)return
+ layer.setAttribute('aria-hidden','true')
+ layer.id='drifts'
+ layer.style.cssText='position:fixed;inset:0;pointer-events:none;width:100%;height:100%;z-index:4'
+ document.body.append(layer)
+ const surfaces=[document.querySelector('.board'),...document.querySelectorAll('#presets button')].map((node,i)=>({node,i,depth:.32+Math.random()*.25}))
+ const particles=[],flakes=[],motion=matchMedia('(prefers-reduced-motion: reduce)')
+ let last=0,dirty=true
+ const invalidate=()=>dirty=true
+ addEventListener('resize',invalidate);addEventListener('scroll',invalidate,{passive:true})
+ const observer=new ResizeObserver(invalidate)
+ observer.observe(document.querySelector('main'));surfaces.forEach(s=>observer.observe(s.node))
+ function layout(){
+ const scale=Math.min(devicePixelRatio,1.6)
+ layer.width=innerWidth*scale;layer.height=innerHeight*scale;ctx.scale(scale,scale)
+ for(const s of surfaces){
+ const r=s.node.getBoundingClientRect()
+ s.x=r.left+r.width*(s.i?.075:.064);s.y=r.top+(s.i?2:r.height*.136);s.w=r.width*(s.i?.85:.872)
+ }
+ dirty=false
+ }
+ function shed(s){
+ if(layer.hidden||s.depth<.04)return
+ for(let i=0;i<(s.i?16:42);i++)particles.push({x:s.x+Math.random()*s.w,y:s.y-3,vx:Math.random()*120-60,vy:-Math.random()*85,r:1+Math.random()*3*s.depth,t:0})
+ s.depth=0
+ }
+ document.addEventListener('pointerdown',ev=>{
+ if(layer.hidden||panel.open)return
+ if(dirty)layout()
+ for(const s of surfaces)if(s.node.contains(ev.target)||(ev.clientX>=s.x&&ev.clientX<=s.x+s.w&&Math.abs(ev.clientY-s.y)<12))shed(s)
+ },{passive:true,capture:true})
+ function cap(s){
+ const h=s.depth*(s.i?7:11)
+ if(h<.3)return
+ const g=ctx.createLinearGradient(0,s.y-h,0,s.y+3)
+ g.addColorStop(0,'#fff');g.addColorStop(.6,'#e5f4ff');g.addColorStop(1,'#94badb')
+ ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(s.x,s.y)
+ for(let x=0;x<=s.w;x+=1.5){
+ const edge=Math.min(1,x/9,(s.w-x)/9)
+ ctx.lineTo(s.x+x,s.y-h*edge*(.67+.17*Math.sin(x*.104+s.i)+.11*Math.cos(x*.25)+.05*Math.cos(x*.55)))
+ }
+ ctx.lineTo(s.x+s.w,s.y)
+ for(let x=s.w;x>=0;x-=2)ctx.lineTo(s.x+x,s.y+h*.19*(1+Math.sin(x*.16+s.i)))
+ ctx.closePath();ctx.fill()
+ }
+ function frame(time){
+ if(document.hidden||panel.open||reduceFX||motion.matches||document.getElementById('loading')){
+ layer.hidden=true;last=0;return
+ }
+ layer.hidden=false
+ if(dirty)layout()
+ const dt=last?Math.min(.1,(time-last)/1000):0;last=time
+ ctx.clearRect(0,0,innerWidth,innerHeight)
+ for(const s of surfaces){
+ if(!s.i&&s.node.classList.contains('burn')){shed(s);continue}
+ if(s.depth<1&&Math.random()<dt*2.5)flakes.push({s,x:Math.random(),y:-Math.random()*48-14,v:42+Math.random()*38})
+ cap(s)
+ }
+ ctx.fillStyle='#f8fcff'
+ for(let i=flakes.length-1;i>=0;i--){
+ const f=flakes[i],s=f.s;f.y+=dt*f.v
+ if(f.y>=-4*s.depth){s.depth=Math.min(1,s.depth+.042);flakes.splice(i,1);continue}
+ ctx.beginPath();ctx.arc(s.x+s.w*f.x+Math.sin(f.y/11)*2,s.y+f.y,1.35,0,7);ctx.fill()
+ }
+ for(let i=particles.length-1;i>=0;i--){
+ const p=particles[i];p.t+=dt
+ if(p.t>=.76){particles.splice(i,1);continue}
+ p.x+=p.vx*dt;p.vy+=560*dt;p.y+=p.vy*dt
+ ctx.globalAlpha=1-(p.t/.76)**2;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,7);ctx.fill()
+ }
+ ctx.globalAlpha=1
+ }
+ setInterval(()=>frame(performance.now()),40)
+})()

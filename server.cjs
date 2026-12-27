@@ -130,12 +130,31 @@ if(route==='/factor'&&user&&body){
  const name=user.name
  if(await require('./limits.cjs')(client.query.bind(client),req,'factor|'+name,5,true))return send({error:'Réessaie dans une minute.'})
  const auth=await one('SELECT salt,hash FROM users WHERE name=$1 FOR UPDATE',name)
+ if(!await one('SELECT 1 FROM sessions WHERE name=$1 AND token=$2 AND expiry>$3',name,token,Date.now()))return send({},401)
+ const issue=async()=>{
+ const raw=crypto.randomBytes(16).toString('hex')
+ await one('UPDATE bx_guard SET recovery_hash=$2 WHERE name=$1 AND active RETURNING name',name,digest('factor:'+name+':'+raw))
+ return send({ok:true,rescue:raw.match(/.{4}/g).join('-')})
+ }
  if(body.activate===true){
  if(!await guard.verify(one,name,body.otp,true))return send({error:'Code incorrect ou expiré.'})
  await audit('Sécurité','Double vérification activée',name)
- return send({ok:true})
+ return await issue()
  }
  if(typeof body.password!=='string'||body.password.length>128||!crypto.timingSafeEqual(await key(body.password,auth.salt),auth.hash))return send({error:'Mot de passe incorrect.'})
+ if(body.recover===true||body.rotate===true){
+ if(body.recover===true){
+ const raw=String(body.rescue||'').toLowerCase().replace(/[ -]/g,'')
+ if(!/^[0-9a-f]{32}$/.test(raw)||!await one('DELETE FROM bx_guard WHERE name=$1 AND active AND recovery_hash=$2 RETURNING name',name,digest('factor:'+name+':'+raw)))return send({error:'Code invalide ou déjà utilisé.'})
+ await query('DELETE FROM sessions WHERE name=$1 AND token<>$2',name,token)
+ }else if(!await guard.verify(one,name,body.otp))return send({error:'Saisis un nouveau code Authenticator.'})
+ const alert=body.recover?'Double vérification réinitialisée. Configure ton nouveau téléphone avant tout retrait.':'Nouveau code de secours de retrait créé. L’ancien est annulé.'
+ const m=await one('INSERT INTO inbox(name,stamp,body) VALUES($1,$2,$3) RETURNING id',name,Date.now(),alert)
+ out.push({id:m.id,name,alert})
+ await audit('Sécurité',alert,name)
+ if(body.rotate)return await issue()
+ return send({ok:true})
+ }
  return send(await guard.enroll(one,name))
 }
 if(route==='/revoke-others'&&user&&body){
