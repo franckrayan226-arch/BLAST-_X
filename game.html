@@ -3,11 +3,43 @@
 <div id=loading role=status><div class="orbit"><svg viewBox="0 0 24 24"><path transform="rotate(0 12 12)" d="M12 12V1M8.5 4 12 7 15.5 4"/><path transform="rotate(60 12 12)" d="M12 12V1M8.5 4 12 7 15.5 4"/><path transform="rotate(120 12 12)" d="M12 12V1M8.5 4 12 7 15.5 4"/><path transform="rotate(180 12 12)" d="M12 12V1M8.5 4 12 7 15.5 4"/><path transform="rotate(240 12 12)" d="M12 12V1M8.5 4 12 7 15.5 4"/><path transform="rotate(300 12 12)" d="M12 12V1M8.5 4 12 7 15.5 4"/></svg></div><img src="/logo.png" alt="Blast X"><progress id=bar value="12" max="100"></progress><small id=note>Chargement du jeu…</small></div>
 <script>document.documentElement.classList.toggle('calm',localStorage.getItem('bxReduced')==='1')</script><main><header><span class="brand"><img src="/logo.png" alt="Blast X"></span><button id="bell" aria-label="Notifications" data-page="inbox"><svg viewBox="0 0 24 24"><path d="M4 17h16l-2-4V9a6 6 0 0 0-12 0v4ZM10 20q2 3 4 0"/></svg></button><button id=guide onclick="page('rules')"  aria-label="Règles du jeu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 9a3 3 0 1 1 4 2.82Q12 12 12 14M12 17h.01"/></svg></button><button id=sound aria-label="Activer le son"><svg viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3Z"/><path id=wave d="M16 9L22 15M22 9L16 15"/></svg></button></header>
 
-<div class="identity-shell"><div class="identity">
+<style>
+#homeFolio{position:relative;isolation:isolate;height:180px;margin:6px auto 12px;width:min(100%,380px);font-family:"DM Sans",system-ui;color:#161820}
+#homeFolio .sheets{position:absolute;inset:0 4% 8px;border-radius:30px;background:linear-gradient(115deg,#ffb85e,#ff8447 22%,#5032e8 46%,#1346ed 66%,#ff7690 96%);box-shadow:0 14px 26px #03081626}
+#homeFolio .sheets:before,#homeFolio .sheets:after{content:"";position:absolute;inset:9px 9px 0;border-radius:23px;background:linear-gradient(#fff,#d5d5da 26%);box-shadow:0 -1px 6px #31374614}
+#homeFolio .sheets:after{inset:25px 9px 0;background:linear-gradient(160deg,#fff,#dedfe4);border-top:1px solid white}
+#homeFolio .front{position:absolute;inset:57px 0 0;width:100%;height:123px;filter:drop-shadow(0 9px 9px #0002);pointer-events:none}
+#homeFolio button{all:unset;box-sizing:border-box;cursor:pointer;position:absolute;display:flex;align-items:center;justify-content:center;color:#191a1f;font:550 13px/1 system-ui}
+#homeFolio button:before,#homeFolio button:after{display:none}
+#homeFolio button:focus-visible{outline:3px solid #629aff}
+#homeFolio #account{top:25px;left:9%;gap:6px;max-width:82%;height:36px}
+#homeFolio #avatar{width:23px;height:23px;position:relative;inset:auto}
+#homeFolio #pseudo{color:#303039;max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#homeFolio #account .who{display:flex;align-items:center;color:#686972}
+#homeFolio #wallet{inset:71px 77px 4px 0;display:block;text-align:left}
+#homeFolio #wallet em{all:unset;position:absolute;top:8px;left:22px;background:#fff;box-shadow:0 1px 5px #23234416;border-radius:5px;padding:4px 7px;font:600 11px monospace}
+#homeFolio #wallet>span:first-child{display:contents}
+#homeFolio #wallet #balance{all:unset;position:absolute;bottom:9px;left:21px;font:700 clamp(23px,7.6vw,31px)/1.1 "DM Sans",system-ui;letter-spacing:-1.2px;white-space:nowrap}
+#homeFolio #wallet #balance.large{font-size:23px}
+#homeFolio #wallet:before{content:"Solde disponible";display:block;position:absolute;inset:auto auto 49px 22px;font:500 11px monospace;color:#666973}
+#homeFolio #wallet #walletTrend{all:unset;position:absolute;left:137px;bottom:49px;font:600 10px monospace;color:#696e79;white-space:nowrap}
+#homeFolio #wallet #walletTrend[data-sign=up]{color:#00865b}
+#homeFolio #wallet #walletTrend[data-sign=down]{color:#bf483a}
+#homeFolio #gameEye{top:70px;left:78px;width:40px;height:40px;color:#666973}
+#homeFolio #gameEye svg{width:17px;height:17px}
+#homeFolio .transfers{display:contents}
+#homeFolio .transfers button[data-page=deposit]{right:21px;top:72px;background:linear-gradient(155deg,#89afff,#1b5ffc);border:1px solid #ffffffaa;border-radius:50%;width:44px;height:44px;box-shadow:0 8px 17px #246dff42,inset 0 1px 3px #ffffff77;color:white;font-size:0}
+#homeFolio [data-page=deposit] svg{display:none}
+#homeFolio button[data-page=deposit]:after{content:"+";display:block;position:static;background:none;font:300 30px/1 system-ui}
+#homeFolio .transfers button[data-page=withdraw]{bottom:8px;right:12px;gap:3px;min-height:41px;padding:0 7px;color:#344564;font-size:12px}
+#homeFolio button[data-page=withdraw] svg{width:15px;height:15px}
+#homeFolio button:active{opacity:.68}
+@media(max-width:365px){#homeFolio #wallet #walletTrend{left:119px;font-size:9px}#homeFolio #wallet:before{font-size:10px}}
+</style><div id="homeFolio"><div class="sheets"></div><svg class="front" viewBox="0 0 360 123" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="porcelainHome" x2=".3" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#f1f2f4"/></linearGradient></defs><path fill="url(#porcelainHome)" stroke="#e6e6e9" d="M1 36Q1 1 37 1H119C149 1 144 30 180 30S211 1 241 1H323Q359 1 359 36V86Q359 122 323 122H37Q1 122 1 86Z"/></svg><div>
 <button id=account aria-label="Mon compte"><span id=avatar></span><span class="who"><span id=pseudo></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg></span></button>
 <button id=wallet aria-label="Solde et portefeuille"><span><span id=balance>—</span> <em>FCFA</em></span></button>
 </div>
-<div class=transfers><button data-page=deposit>Dépôt</button><button data-page=withdraw>Retrait</button></div>
+<div class=transfers><button data-page=deposit aria-label="Dépôt" title="Dépôt">Dépôt</button><button data-page=withdraw>Retrait</button></div>
 </div><div class=arena><div class=heading><span>Désamorçage</span><div id="pulseRail" role="progressbar" aria-label="Temps de choix restant en secondes" aria-valuemin="0" aria-valuemax="15"><i></i></div><span id="phase" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><span id="phaseName"></span></span></div>
 <div class=board><figure id=bomb><output id=clock>00:15</output></figure><div id=cables></div><canvas id=fx width=800 height=648></canvas></div>
 <h3 id=msg aria-live=polite></h3><p id=status></p></div><article><div class=stake><div class=row><label for=bet>Mise <small>FCFA</small></label><button id=minus aria-label="Diminuer">−</button><select id=bet></select><button id=plus aria-label="Augmenter">+</button></div><nav id=presets></nav><div class=limits><span>Min. 500 F</span><span>Max. 50 000 F</span></div></div></article>
