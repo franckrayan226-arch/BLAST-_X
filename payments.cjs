@@ -9,7 +9,7 @@ async function prepare(one,name,b){
  if(prior){
  if(!b.resume&&prior.params!==params)return {error:'Référence utilisée.'}
  }else{
- if(b.resume||!['Dépôt','Retrait'].includes(b.kind)||!Number.isInteger(b.amount)||b.amount<500||b.amount>50000||!['moov_bf','orange_bf'].includes(b.network)||!['0','1','2','9'].includes(b.scenario))return {error:'Montant de test entre 500 et 50 000 F et réseau requis.'}
+ if(b.resume||!['Dépôt','Retrait'].includes(b.kind)||!Number.isInteger(b.amount)||b.amount<1000||b.amount>50000||!['moov_bf','orange_bf'].includes(b.network)||!['0','1','2','9'].includes(b.scenario))return {error:'Minimum de 1 000 F au dépôt et 1 000 F au retrait. Maximum de 50 000 F. Réseau requis.'}
  if(await one('SELECT id FROM requests WHERE name=$1 AND ref=$2',name,b.ref))return {error:'Référence utilisée.'}
  const hold=b.kind==='Retrait'?b.amount:0
  if(hold&&(u.balance-u.held<hold||u.wire>=0&&u.pay<0))return {error:'Partie en cours ou solde disponible insuffisant.'}

@@ -169,6 +169,7 @@ if(route==='/request'&&user&&body){
  if(body.resume!==undefined&&body.resume!==true)return send({},400)
  if(!sandbox&&body.resume)return send({},400)
  if(!body.resume){
+ if(body.amount<1000)return send({error:body.kind==='Dépôt'?'Dépôt minimum de 1 000 FCFA.':'Retrait minimum de 1 000 FCFA.'})
  if(!['Dépôt','Retrait'].includes(body.kind)||!Number.isSafeInteger(body.amount)||body.amount<1||body.amount>50000||
  typeof body.ref!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(body.ref))return send({error:'Opération invalide.'})
  if(!sandbox&&await limit(run,req,'simulation|'+user.name,10,true))return send({error:'Réessaie dans une minute.'})

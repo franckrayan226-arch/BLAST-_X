@@ -41,8 +41,8 @@ for(const [k,v] of Object.entries(artPaths))art[k]=artUri('<svg xmlns="http://ww
 
 function transactionMark(k){
  const incoming=k==='deposit'
- const arrow=incoming?'M20 4 10 14m0-6.6V14h6.6':'M10 14 20 4m-6.6 0H20v6.6'
- return '<svg class="moneyMark" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.7H8.4C4.6 3.7 3 5.5 3 9.1v6.3C3 19.1 4.9 21 8.6 21h6.2c3.7 0 5.5-1.8 5.5-5.5V14" opacity=".6"/><path d="'+arrow+'"/></svg>'
+ const sign=incoming?'M15 15h7m-3.5-3.5v7':'M15 15h7'
+ return '<svg class="moneyMark" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M11 19H5a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v1M2 9h18M6 15h3"/><path d="'+sign+'"/></svg>'
 }
 const icon=k=>k==='deposit'||k==='withdraw'?transactionMark(k):art[k]?artImg(art[k]):lineIcon(k)
 const lineIcon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[k]+'"/></svg>'
@@ -368,30 +368,37 @@ if(k==='faces'){
  if(!dep&&(a.paused||!a.factor)){
  header('Retrait',a.paused?'<p>Les retraits sont temporairement suspendus.</p>':'<p>Active la double vérification pour protéger tes retraits.</p>'+btn('Sécurité du compte','security'),'cash');return
  }
- const limit=Math.min(a.sasTest?50000:10000000,dep?10000000:a.balance-(a.held||0))
- header(label,`<form id="transfer"><div class="card send"><div class="available">${icon('cash')} Solde disponible <b>${visibleSum(a.balance-(a.held||0))} FCFA</b></div>
- <label for="sum">${dep?'Montant à déposer':'Montant à retirer'}</label><div class="number"><input id="sum" type="number" inputmode="numeric" min="${a.sasTest?500:1}" max="${limit}" required value="${limit?Math.min(1000,limit):''}" placeholder="0"><em>FCFA</em></div>
+ const min=1000,limit=dep?50000:Math.min(50000,a.balance-Number(a.held||0))
+ const sandbox=a.sasTest,ref=crypto.randomUUID()
+ header(label,`<form id="transfer"><div class="card send"><div class="available">${icon('cash')} Solde disponible <b>${visibleSum(a.balance-a.held)} FCFA</b></div>
+ <label for="sum">${dep?'Montant à déposer':'Montant à retirer'}</label><div class="number"><input id="sum" type="number" inputmode="numeric" min="${min}" max="${limit}" required value="${limit>=min?min:''}" placeholder="0"><em>FCFA</em></div>
+ <small>Minimum ${sandbox?"SasPay ":""}${money(min)} FCFA · Maximum 50 000 FCFA</small>
  <div class="quick">${[1000,2500,5000,10000].map(n=>'<button type="button" data-value="'+n+'" '+(n>limit?'disabled':'')+'>'+money(n)+'</button>').join('')}</div></div>
  <h3>Réseau mobile</h3><div class="carriers">${['orange_bf','moov_bf'].map(n=>'<label><input type="radio" name="network" required value="'+n+'">'+mark(n)+'<span>'+networkName(n)+'</span></label>').join('')}</div>
- <p class="notice">${icon('shield')} Simulation uniquement. Aucun transfert d’argent réel.</p><button class="primary" ${limit?'':'disabled'}>Voir le récapitulatif ${icon('next')}</button></form>`,'cash')
- const paint=()=>panel.querySelectorAll('[data-value]').forEach(b=>b.classList.toggle('pick',+b.dataset.value===+$('sum').value))
+ ${!dep?`<div class="txCheck"><input autocomplete="username" value="${name}" hidden><label>Mot de passe<input id="txPassword" type="password" autocomplete="current-password" maxlength="128" required></label><label>Authenticator<input id="txOtp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 chiffres" pattern="[0-9]{6}" required></label></div>`:''}
+ ${sandbox?'<details><summary>Scénario Sandbox</summary><select id="sasCase"><option value="0">Succès</option><option value="1">Échec</option><option value="2">Solde insuffisant</option><option value="9">En attente</option></select></details>':''}
+ <p id="noticeTx" role="status">${limit<min?'Solde insuffisant.':'Simulation · Aucun transfert réel.'}</p><button id="confirmTx" class="primary" ${limit<min?'disabled':''}></button></form>`,'cash')
+ const form=$('transfer'),button=$('confirmTx')
+ const paint=()=>{
+ panel.querySelectorAll('[data-value]').forEach(b=>b.classList.toggle('pick',+b.dataset.value===+$('sum').value))
+ const net=form.elements.network.value
+ button.textContent=(dep?'Déposer':'Retirer')+($('sum').validity.valid?' '+fmt(+$('sum').value):'')+(net?' · '+(net==='orange_bf'?'Orange':'Moov'):'')
+ }
  panel.querySelectorAll('[data-value]').forEach(b=>b.onclick=()=>{$('sum').value=b.dataset.value;paint()})
- $('sum').oninput=paint;paint()
- $('transfer').onsubmit=e=>{
+ $('sum').oninput=paint;form.onchange=paint;paint()
+ form.onsubmit=async e=>{
  e.preventDefault()
- const amount=+$('sum').value,network=$('transfer').elements.network.value,provider=a.sasTest?'SasPay sandbox':networkName(network)
- const sandbox=provider==='SasPay sandbox'
- header(label+' · Crédits de test',(sandbox?'<label>Scénario<select id="sasCase"><option value="0">Succès</option><option value="1">Échec</option><option value="2">Solde insuffisant</option><option value="9">En attente</option></select></label><p>Sandbox · 500 à 50 000 crédits · numéro fictif</p>':'')+stack(item('Réseau',networkName(network))+item('Montant',fmt(amount))+item('Solde projeté',visibleSum(a.balance-(a.held||0)+(dep?amount:-amount))+' F'))+(dep?'':'<label for="txPassword">Confirme ton mot de passe</label><input id="txPassword" type="password" autocomplete="current-password" maxlength="128" required><label for="txOtp">Code de vérification</label><input id="txOtp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 chiffres"><p>Retraits de test limités à 100 000 crédits sur 24 h, réservations incluses.</p>')+'<p id="noticeTx" role="status">Le solde de test change après confirmation. Aucun transfert d’argent réel.</p><button id="confirmTx" class="primary">Confirmer la simulation</button>','cash')
- const ref=crypto.randomUUID();$('confirmTx').onclick=async e=>{
- const button=e.currentTarget;button.disabled=true
+ if(button.disabled)return
+ const amount=+$('sum').value,network=form.elements.network.value,provider=sandbox?'SasPay sandbox':networkName(network)
+ button.disabled=true
  try{
  const password=$('txPassword')?.value
  if(!dep&&!password){$('txPassword').focus();button.disabled=false;return}
  const otp=$('txOtp')?.value.trim()
  if(!dep&&!/^\d{6}$/.test(otp)){$('txOtp').focus();button.disabled=false;return}
  if(!dep){$('txPassword').value='';$('txOtp').value=''}
- if(sandbox){$('sasCase').disabled=true}
- let result=await api('/request',{kind:label,amount,provider,ref,network,password,otp,scenario:$('sasCase')?.value})
+ const scenario=$('sasCase')?.value;form.querySelectorAll('input,select,button').forEach(el=>el.disabled=true)
+ let result=await api('/request',{kind:label,amount,provider,ref,network,password,otp,scenario})
  for(const ms of [2500,5000,10000,20000]){
  if(ticket!==id)return
  if(!result.pending||!sandbox)break
@@ -402,11 +409,11 @@ if(k==='faces'){
  result=await api('/request',{ref,provider,resume:true})
  }
  if(ticket!==id)return
- if(result.pending){button.disabled=false;button.textContent='Vérifier le statut'}
+ if(result.pending){button.type='button';button.disabled=false;button.textContent='Suivre dans le portefeuille';button.onclick=()=>page('cash')}
  if(result.error||!result.id){
  $('noticeTx').textContent=result.error||'Confirmation indisponible. Consulte le portefeuille.'
- if(result.retryPassword){button.disabled=false;$('txPassword').focus();return}
- if(!result.pending){button.textContent='Voir le portefeuille';button.disabled=false;button.onclick=()=>page('cash')}
+ if(result.retryPassword){form.querySelectorAll('input,select,button').forEach(el=>el.disabled=false);$('txPassword').focus();return}
+ if(!result.pending){button.type='button';button.textContent='Voir le portefeuille';button.disabled=false;button.onclick=()=>page('cash')}
  sync();return
  }
  const fresh=await api('/history')
@@ -415,7 +422,6 @@ if(k==='faces'){
  total=fresh.balance-fresh.held;showBalance()
  header('Opération confirmée','<p>'+label+' de '+fmt(amount)+' en crédits de test · n° '+result.id+'</p><p>Solde disponible · '+visibleSum(total)+' FCFA</p>'+btn('Voir le portefeuille','cash'),'cash')
  }catch{if(ticket===id)$('noticeTx').textContent='Vérifie tes demandes dans le portefeuille avant de recommencer.'}
- }
  }
  }else if(k==='history'){
  header('Historique des parties','<div class="card funds"><div class="fundTitle">'+icon('history')+'Bilan net</div><div class="sum">'+amountNet(a.summary.net)+'</div><div class="available">'+a.summary.games+(a.summary.games===1?' partie':' parties')+'<b>'+fmt(a.summary.volume)+' misés</b></div></div><div class="tabs">'+['Toutes','Gains','Pertes'].map((n,i)=>'<button data-filter="'+i+'">'+n+'</button>').join('')+'</div><div id="results"></div><p>100 dernières parties au maximum · Heure de Ouagadougou</p>')

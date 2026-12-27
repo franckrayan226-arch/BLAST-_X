@@ -705,8 +705,6 @@ body main .identity-shell .transfers button[data-page]:first-child .moneyMark{
  width:21px;height:21px;padding:0;overflow:visible;stroke-width:1.6;
  color:#cfdef3;stroke:currentColor;fill:none;background:none;box-shadow:none;filter:none;border:0
 }
-body main .identity-shell .transfers button[data-page] .moneyMark path:first-child{display:none}
-body main .identity-shell .transfers button[data-page] .moneyMark path:last-child{transform:translate(-3px,3px) scale(1.38);transform-origin:15px 9px}
 body main .identity-shell .transfers button[data-page]:first-child .moneyMark{color:#ffbb8b}
 body main .identity-shell .transfers button[data-page]+button:before{
  content:'';position:absolute;inset:7px auto 7px 0;width:1px;background:linear-gradient(transparent,#c7e0ff40,transparent)
@@ -776,3 +774,22 @@ body main #wallet #walletTrend[data-sign=up]{background:#153e3a;color:#93f6c6}
 body main #wallet #walletTrend[data-sign=down]{background:#4a2b39;color:#ffb2ab}
 @media(max-width:355px){body main .identity-shell #wallet:before{font-size:10px;right:10px}}
 body main .identity-shell #wallet #walletTrend{display:block}
+
+body main .identity-shell .transfers button[data-page]{font:500 14px/1.2 system-ui,sans-serif;letter-spacing:-.25px}
+body main .identity-shell .transfers button[data-page] svg.moneyMark,
+body main .identity-shell .transfers button[data-page]:first-child svg.moneyMark{border:0;padding:0;border-radius:0;width:21px;height:21px}
+body main .identity-shell .transfers button[data-page] svg.moneyMark path{display:block;transform:none}
+#panel #transfer .txCheck{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+#panel #transfer .txCheck label{font-size:13px;min-width:0}
+#panel #transfer .txCheck input{width:100%;margin-top:6px;font-size:16px;padding:10px;min-height:44px}
+#transfer details,#transfer small{font-size:12px;color:#c2d7eb;margin:10px 0;display:block}
+#panel #transfer #noticeTx{font-size:13px;margin:14px 0}
+
+#panel #transfer .txCheck input[hidden]{display:none!important}
+#panel #transfer{display:grid;gap:12px;padding-bottom:10px}
+#panel #transfer>*,#panel #transfer #noticeTx{margin:0}
+#panel #transfer .carriers label{padding:12px 6px;gap:6px}
+#panel #transfer .carriers img{width:40px;height:40px}
+#panel #transfer .txCheck{margin:0}
+#panel #transfer .txCheck label{display:block;margin:0}
+#panel #transfer .send{padding:14px}
