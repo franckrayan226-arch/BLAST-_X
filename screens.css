@@ -716,3 +716,48 @@ body main #pulseRail{height:2px;border-radius:3px;background:#c1dcff26;box-shado
 body main #pulseRail i{background:linear-gradient(90deg,#70a7d1,#d6efff);border-radius:inherit;box-shadow:none}
 body main #pulseRail:is([data-left="1"],[data-left="2"],[data-left="3"],[data-left="4"],[data-left="5"]) i{background:linear-gradient(90deg,#ef9157,#ffdbac)}
 @media(max-width:365px){body main .identity-shell .transfers button[data-page]{flex-basis:49px;font-size:11px}}
+
+/* Wallet: floating currency tab over a separate action row */
+body main .identity-shell{
+ --face:98px;--base:#091728;
+ position:relative;display:grid;grid-template-columns:1fr;grid-template-rows:var(--face) 44px;
+ gap:19px;height:auto;padding:0 0 2px;border:none;background:none;box-shadow:none;backdrop-filter:none;overflow:visible
+}
+body main .identity-shell:before,body main .identity-shell:after{display:none}
+body main .identity-shell .identity{
+ position:static;display:contents
+}
+body main .identity-shell #account{
+ grid-area:1/1;align-self:start;justify-self:start;height:39px;min-height:39px;z-index:2;margin:2px 13px;max-width:58%;gap:6px
+}
+body main #account #avatar{width:25px;height:25px}
+body main #account #pseudo{font-size:12px}
+body main .identity-shell #wallet{
+ position:relative;inset:auto;grid-area:1/1;justify-self:stretch;align-self:stretch;width:100%;height:100%;
+ display:flex;align-items:center;justify-content:center;padding:23px 0 0;margin:0;overflow:visible;border-radius:23px 23px 18px 18px;
+ background:radial-gradient(ellipse at 15% -30%,#a5d1ff45,transparent 65%),linear-gradient(132deg,#334f70b8,#162f50bf 66%,#213d5eab);
+ border:1px solid #d1e7ff33;box-shadow:inset 0 1px #fff2,0 6px 14px #02091422;backdrop-filter:blur(13px)
+}
+body main .identity-shell #wallet:before{content:'Solde disponible';display:block;position:absolute;inset:14px 15px auto auto;color:#c0d2e8;font:500 11px/16px system-ui;background:none;width:auto;height:auto}
+body main .identity-shell #wallet>span{display:contents}
+body main #wallet #balance{font:650 clamp(32px,9.7vw,42px)/1 system-ui;letter-spacing:-1.6px;color:#f6faff}
+body main #wallet #balance.large{font-size:clamp(25px,7.7vw,34px)}
+body main .identity-shell #wallet em{position:absolute;left:50%;bottom:-13px;transform:translateX(-50%);font:700 10px/19px system-ui;letter-spacing:.7px;color:#102238;background:#cce6fa;padding:0 13px;border-radius:20px;border:4px solid var(--base)}
+body main .identity-shell .transfers{grid-area:2/1;display:grid;grid-template-columns:1fr 46px 1fr;gap:7px;margin:0 4px;align-self:stretch}
+body main .identity-shell .transfers button[data-page],body main .identity-shell #gameEye{
+ display:flex;align-items:center;justify-content:center;align-self:center;justify-self:stretch;flex-direction:row;gap:8px;position:relative;inset:auto;width:auto;height:44px;min-height:44px;padding:0;margin:0;
+ border-radius:14px;background:linear-gradient(130deg,#bcdfff21,#cfe6ff10)!important;border:1px solid #d2eaff20;box-shadow:inset 0 1px #ffffff0d!important;color:#eff6ff;font-size:13px;font-weight:550
+}
+body main .identity-shell .transfers button[data-page]:first-child{grid-column:1;flex-direction:row-reverse}
+body main .identity-shell .transfers button[data-page]:last-child{grid-column:3}
+body main .identity-shell .transfers button[data-page]+button:before{display:none}
+body main .identity-shell .transfers button[data-page] svg.moneyMark{width:18px;height:18px;border:1px solid currentColor;border-radius:50%;padding:2px}
+body main .identity-shell #gameEye{grid-area:2/1;justify-self:center;width:46px;z-index:2;background:#d1e6f8!important;color:#132c46}
+body main #gameEye svg{width:20px;height:20px}
+@media(max-height:760px){body main .identity-shell{--face:87px;gap:16px}body main #wallet #balance{font-size:29px}}
+body main .identity-shell .identity #account{position:relative;z-index:8;pointer-events:auto}
+body main .identity-shell .identity #wallet{z-index:1}
+body main .identity-shell .identity #gameEye{z-index:8;pointer-events:auto}
+body main .identity-shell .transfers{z-index:2;pointer-events:none}
+body main .identity-shell .transfers button[data-page]{pointer-events:auto}
+body main .identity-shell .transfers button[data-page]:first-child svg.moneyMark{width:18px;height:18px;border:1px solid currentColor;border-radius:50%;padding:2px}
