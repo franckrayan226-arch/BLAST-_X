@@ -392,31 +392,39 @@ if(k==='faces'){
  bindEye($('privacy'))
  }else if(k==='deposit'||k==='withdraw'){
  const dep=k==='deposit',label=dep?'Dépôt':'Retrait'
- if(a.paymentsClosed){header(label,'<p>Les dépôts et retraits sont temporairement indisponibles.</p>','cash');return}
- if(!dep&&(a.paused||!a.factor)){
- header('Retrait',a.paused?'<p>Les retraits sont temporairement suspendus.</p>':'<p>Active la double vérification pour protéger tes retraits.</p>'+btn('Sécurité du compte','security'),'cash');return
- }
- const min=1000,limit=dep?50000:Math.min(50000,a.balance-Number(a.held||0))
- const sandbox=a.sasTest,ref=crypto.randomUUID()
- header(label,`<form id="transfer">${a.livePay?'<label>Numéro Mobile Money (+226)<input id="livePhone" type="tel" required inputmode="numeric" pattern="[0-9]{8}" maxlength="8" placeholder="8 chiffres"></label>':''}<div class="card send"><div class="available">${icon('cash')} Solde disponible <b>${visibleSum(a.balance-a.held)} FCFA</b></div>
+ const preview=!!a.paymentsClosed||(!dep&&(a.paused||!a.factor))
+ const reason=a.paymentsClosed?'Paiements suspendus':a.paused?'Retraits suspendus':'Double vérification requise'
+ const min=1000,limit=dep||preview?50000:Math.min(50000,a.balance-Number(a.held||0))
+ const sandbox=!preview&&a.sasTest,ref=crypto.randomUUID()
+ header(label,`<form id="transfer"> ${preview?'<p role="status">'+reason+' · Vérification uniquement. Aucun transfert ne sera envoyé.</p>'+(!dep&&!a.factor?'<button type="button" class="secondary" data-page="security">Sécurité du compte</button>':''):''}<div class="card send"><div class="available">${icon('cash')} Solde disponible <b>${visibleSum(a.balance-a.held)} FCFA</b></div>
  <label for="sum">${dep?'Montant à déposer':'Montant à retirer'}</label><div class="number"><input id="sum" type="number" inputmode="numeric" min="${min}" max="${limit}" required value="${limit>=min?min:''}" placeholder="0"><em>FCFA</em></div>
  <small>Minimum ${sandbox?"SasPay ":""}${money(min)} FCFA · Maximum 50 000 FCFA</small>
  <div class="quick">${[1000,2500,5000,10000].map(n=>'<button type="button" data-value="'+n+'" '+(n>limit?'disabled':'')+'>'+money(n)+'</button>').join('')}</div></div>
  <h3>Réseau mobile</h3><div class="carriers">${['orange_bf','moov_bf'].map(n=>'<label><input type="radio" name="network" required value="'+n+'">'+mark(n)+'<span>'+networkName(n)+'</span></label>').join('')}</div>
- ${!dep?`<div class="txCheck"><input autocomplete="username" value="${name}" hidden><label>Mot de passe<input id="txPassword" type="password" autocomplete="current-password" maxlength="128" required></label><label>Authenticator<input id="txOtp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 chiffres" pattern="[0-9]{6}" required></label></div>`:''}
+  ${preview||a.livePay?`<div class="card send"><label for="livePhone">${dep?'Numéro à débiter':'Numéro à créditer'}</label><div class="number"><em>+226</em><input id="livePhone" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="22" required placeholder="XX XX XX XX" aria-describedby="phoneHint"></div><small id="phoneHint">8 chiffres · Burkina Faso</small><p id="recapMobile" aria-live="polite"></p></div>`:''}
+ ${!dep&&!preview?`<div class="txCheck"><input autocomplete="username" value="${name}" hidden><label>Mot de passe<input id="txPassword" type="password" autocomplete="current-password" maxlength="128" required></label><label>Authenticator<input id="txOtp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 chiffres" pattern="[0-9]{6}" required></label></div>`:''}
  ${sandbox?'<details><summary>Scénario Sandbox</summary><select id="sasCase"><option value="0">Succès</option><option value="1">Échec</option><option value="2">Solde insuffisant</option><option value="9">En attente</option></select></details>':''}
- <p id="noticeTx" role="status">${limit<min?'Solde insuffisant.':a.livePay?'Vérifie le numéro et le montant avant de confirmer.':'Simulation · Aucun transfert réel.'}</p><button id="confirmTx" class="primary" ${limit<min?'disabled':''}></button></form>`,'cash')
+ <p id="noticeTx" role="status">${preview?'':limit<min?'Solde insuffisant.':a.livePay?'Vérifie le numéro et le montant avant de confirmer.':'Simulation · Aucun transfert réel.'}</p><button id="confirmTx" class="primary" ${limit<min?'disabled':''}></button></form>`,'cash')
  const form=$('transfer'),button=$('confirmTx')
  const paint=()=>{
  panel.querySelectorAll('[data-value]').forEach(b=>b.classList.toggle('pick',+b.dataset.value===+$('sum').value))
  const net=form.elements.network.value
+ const mobile=$('livePhone')
+ if(mobile){
+ const digits=mobile.value.replace(/[\s-]/g,'').replace(/^(?:\+226|00226)(?=\d{8}$)/,'')
+ const valid=/^\d{8}$/.test(digits)
+ mobile.setCustomValidity(valid?'':'Saisis les 8 chiffres du numéro burkinabè.')
+ mobile.dataset.local=valid?digits:''
+ $('recapMobile').textContent=net&&valid&&$('sum').validity.valid?networkName(net)+' · +226 '+digits.match(/../g).join(' ')+' · '+fmt(+$('sum').value)+' FCFA':''
+ }
+ if(preview){button.disabled=true;button.textContent=reason;return}
  button.textContent=(dep?'Déposer':'Retirer')+($('sum').validity.valid?' '+fmt(+$('sum').value):'')+(net?' · '+(net==='orange_bf'?'Orange':'Moov'):'')
  }
  panel.querySelectorAll('[data-value]').forEach(b=>b.onclick=()=>{$('sum').value=b.dataset.value;paint()})
- $('sum').oninput=paint;form.onchange=paint;paint()
+ form.oninput=paint;form.onchange=paint;paint()
  form.onsubmit=async e=>{
  e.preventDefault()
- if(button.disabled)return
+ if(preview||button.disabled)return
  const amount=+$('sum').value,network=form.elements.network.value,provider=a.livePay?'SasPay Live':sandbox?'SasPay sandbox':networkName(network)
  button.disabled=true
  try{
@@ -426,7 +434,7 @@ if(k==='faces'){
  if(!dep&&!/^\d{6}$/.test(otp)){$('txOtp').focus();button.disabled=false;return}
  if(!dep){$('txPassword').value='';$('txOtp').value=''}
  const scenario=$('sasCase')?.value;form.querySelectorAll('input,select,button').forEach(el=>el.disabled=true)
- let result=await api('/request',{kind:label,amount,provider,ref,network,password,otp,scenario,phone:$('livePhone')?.value})
+ let result=await api('/request',{kind:label,amount,provider,ref,network,password,otp,scenario,phone:$('livePhone')?.dataset.local})
  for(const ms of [2500,5000,10000,20000]){
  if(ticket!==id)return
  if(!result.pending||(!sandbox&&!a.livePay))break

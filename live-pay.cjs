@@ -91,6 +91,7 @@ async function hook(req,send,db,tx){
  let b
  try{b=JSON.parse(raw.toString())}catch{return send({},400)}
  if(typeof b?.event!=='string')return send({},400)
+ console.info('SasPay Live signature valide',b.event==='webhook.test'?'test':'notification')
  if(b.event==='webhook.test')return send({ok:true})
  if(!/^(transaction|settlement|payout)\./.test(b.event))return send({ok:true})
  if(!enabled())return send({},503)
