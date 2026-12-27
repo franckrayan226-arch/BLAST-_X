@@ -386,7 +386,7 @@ if(k==='faces'){
  return
  }
  if(k==='cash'){
- header('Portefeuille',`<section class="funds winterFunds"><button id="privacy" aria-label="Masquer le solde"></button>Solde disponible<strong><span id="amount">${visibleSum(a.balance-a.held)}</span> <em>FCFA</em></strong><small>@${name} · Crédits de test</small></section>
+ header('Portefeuille',`<section class="funds winterFunds"><button id="privacy" aria-label="Masquer le solde"></button>Solde disponible<strong><span id="amount">${visibleSum(a.balance-a.held)}</span> <em>FCFA</em></strong><small>@${name}</small></section>
  <div class="shortcuts">${[['deposit','Dépôt'],['withdraw','Retrait'],['history','Parties'],['profile','Profil']].map(([k,t])=>'<button data-page="'+k+'"><i>'+(k==='deposit'||k==='withdraw'?transactionMark(k):lineIcon(k==='profile'?'people':k))+'</i>'+t+'</button>').join('')}</div>
  <div class="ledgerTitle">Transactions<button data-page="transactions">Tout voir</button></div>${transferRows(a.requests.slice(0,5))}`)
  if(a.pending?.length){
