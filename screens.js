@@ -51,8 +51,14 @@ eyeButton.id='gameEye'
 wallet.after(eyeButton)
 function bindEye(b){
  if(b===eyeButton){
- const line=discreet?'M3 10Q12 20 21 10M5.6 12.4l-1.8 2.4M12 15v2.8M18.4 12.4l1.8 2.4':'M2 12Q12 -.5 22 12Q12 24.5 2 12Z'
- b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="'+line+'"/>'+(discreet?'':'<circle cx="12" cy="12" r="2.7"/>')+'</svg>'
+ b.innerHTML=discreet
+ ?'<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 10Q12 20 21 10M5.6 12.4l-1.8 2.4M12 15v2.8M18.4 12.4l1.8 2.4"/></svg>'
+ :`<svg viewBox="0 0 30 30" aria-hidden="true">
+ <defs><linearGradient id="frostLid" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#a2ccec"/></linearGradient>
+ <radialGradient id="frostIris" cx=".36" cy=".28" r=".76"><stop stop-color="#b7ffff"/><stop offset=".65" stop-color="#54c3ef"/><stop offset="1" stop-color="#23739c"/></radialGradient></defs>
+ <path d="M2.4 15C8.2 4.2 21.8 4.2 27.6 15C21.8 25.8 8.2 25.8 2.4 15Z" fill="#b4deff" fill-opacity=".08" stroke="url(#frostLid)" stroke-width="1.55"/>
+ <circle cx="15" cy="15" r="5.55" fill="url(#frostIris)" stroke="#163551" stroke-width="1.25"/>
+ <circle cx="15" cy="15" r="3" fill="#0c223c"/><circle cx="16.9" cy="12.6" r="1.45" fill="white"/></svg>`
  }else b.innerHTML=icon('eye')
  b.classList.toggle('masked',discreet&&b!==eyeButton)
  b.setAttribute('aria-label',discreet?'Afficher le solde':'Masquer le solde')
@@ -673,34 +679,4 @@ if(document.querySelector('main[data-intro]')){
  ctx.globalAlpha=1
  }
  setInterval(()=>frame(performance.now()),40)
-})()
-
-;(()=>{
- const badge=document.createElement('span')
- badge.id='walletTrend'
- wallet.append(badge)
- let data=null,version=0
- function paint(){
- badge.dataset.sign='flat'
- if(discreet){badge.textContent='••••';badge.removeAttribute('title');return}
- if(!data){badge.textContent='— · 24 h';return}
- const n=Number(data.delta),base=Number(data.balance)-n
- const pct=base>0?Math.abs(n)*100/base:0
- const change=base>0?(pct>0&&pct<.01?'< 0,01':pct.toLocaleString('fr-FR',{maximumFractionDigits:2}))+' %':money(Math.abs(n))+' F'
- badge.dataset.sign=n>0?'up':n<0?'down':'flat'
- badge.textContent=(n>0?'↗ +'+change:n<0?'↘ −'+change:'→ 0 %')+' · 24 h'
- badge.title='Variation sur 24 h, parties et opérations validées comprises'
- }
- async function update(){
- const id=++version
- if(discreet){data=null;paint();return}
- try{const d=await api('/wallet-trend');if(id===version)data=d}catch{if(id===version)data=null}
- paint()
- }
- paint()
- window.addEventListener('ledgerchange',update)
- eyeButton.addEventListener('click',()=>queueMicrotask(update))
- setInterval(()=>{if(!document.hidden&&!discreet)update()},60000)
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)update()})
- if(window.lastPosted!=null)update()
 })()
