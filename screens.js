@@ -378,7 +378,7 @@ if(k==='faces'){
  button.onclick=async()=>{
  button.disabled=true
  try{
- const r=await api('/request',{ref:t.ref,provider:'SasPay sandbox',resume:true})
+ const r=await api('/request',{ref:t.ref,provider:a.livePay?'SasPay Live':'SasPay sandbox',resume:true})
  if(id!==ticket)return
  if(r.pending){button.textContent=kind+' · '+fmt(amount)+' · Toujours en attente';button.disabled=false;schedule()}
  else if(r.error){button.textContent=r.error;button.disabled=false;sync()}else {sync();page('cash')}
@@ -398,14 +398,14 @@ if(k==='faces'){
  }
  const min=1000,limit=dep?50000:Math.min(50000,a.balance-Number(a.held||0))
  const sandbox=a.sasTest,ref=crypto.randomUUID()
- header(label,`<form id="transfer"><div class="card send"><div class="available">${icon('cash')} Solde disponible <b>${visibleSum(a.balance-a.held)} FCFA</b></div>
+ header(label,`<form id="transfer">${a.livePay?'<label>Numéro Mobile Money (+226)<input id="livePhone" type="tel" required inputmode="numeric" pattern="[0-9]{8}" maxlength="8" placeholder="8 chiffres"></label>':''}<div class="card send"><div class="available">${icon('cash')} Solde disponible <b>${visibleSum(a.balance-a.held)} FCFA</b></div>
  <label for="sum">${dep?'Montant à déposer':'Montant à retirer'}</label><div class="number"><input id="sum" type="number" inputmode="numeric" min="${min}" max="${limit}" required value="${limit>=min?min:''}" placeholder="0"><em>FCFA</em></div>
  <small>Minimum ${sandbox?"SasPay ":""}${money(min)} FCFA · Maximum 50 000 FCFA</small>
  <div class="quick">${[1000,2500,5000,10000].map(n=>'<button type="button" data-value="'+n+'" '+(n>limit?'disabled':'')+'>'+money(n)+'</button>').join('')}</div></div>
  <h3>Réseau mobile</h3><div class="carriers">${['orange_bf','moov_bf'].map(n=>'<label><input type="radio" name="network" required value="'+n+'">'+mark(n)+'<span>'+networkName(n)+'</span></label>').join('')}</div>
  ${!dep?`<div class="txCheck"><input autocomplete="username" value="${name}" hidden><label>Mot de passe<input id="txPassword" type="password" autocomplete="current-password" maxlength="128" required></label><label>Authenticator<input id="txOtp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 chiffres" pattern="[0-9]{6}" required></label></div>`:''}
  ${sandbox?'<details><summary>Scénario Sandbox</summary><select id="sasCase"><option value="0">Succès</option><option value="1">Échec</option><option value="2">Solde insuffisant</option><option value="9">En attente</option></select></details>':''}
- <p id="noticeTx" role="status">${limit<min?'Solde insuffisant.':'Simulation · Aucun transfert réel.'}</p><button id="confirmTx" class="primary" ${limit<min?'disabled':''}></button></form>`,'cash')
+ <p id="noticeTx" role="status">${limit<min?'Solde insuffisant.':a.livePay?'Vérifie le numéro et le montant avant de confirmer.':'Simulation · Aucun transfert réel.'}</p><button id="confirmTx" class="primary" ${limit<min?'disabled':''}></button></form>`,'cash')
  const form=$('transfer'),button=$('confirmTx')
  const paint=()=>{
  panel.querySelectorAll('[data-value]').forEach(b=>b.classList.toggle('pick',+b.dataset.value===+$('sum').value))
@@ -417,7 +417,7 @@ if(k==='faces'){
  form.onsubmit=async e=>{
  e.preventDefault()
  if(button.disabled)return
- const amount=+$('sum').value,network=form.elements.network.value,provider=sandbox?'SasPay sandbox':networkName(network)
+ const amount=+$('sum').value,network=form.elements.network.value,provider=a.livePay?'SasPay Live':sandbox?'SasPay sandbox':networkName(network)
  button.disabled=true
  try{
  const password=$('txPassword')?.value
@@ -426,10 +426,10 @@ if(k==='faces'){
  if(!dep&&!/^\d{6}$/.test(otp)){$('txOtp').focus();button.disabled=false;return}
  if(!dep){$('txPassword').value='';$('txOtp').value=''}
  const scenario=$('sasCase')?.value;form.querySelectorAll('input,select,button').forEach(el=>el.disabled=true)
- let result=await api('/request',{kind:label,amount,provider,ref,network,password,otp,scenario})
+ let result=await api('/request',{kind:label,amount,provider,ref,network,password,otp,scenario,phone:$('livePhone')?.value})
  for(const ms of [2500,5000,10000,20000]){
  if(ticket!==id)return
- if(!result.pending||!sandbox)break
+ if(!result.pending||(!sandbox&&!a.livePay))break
  $('noticeTx').textContent='Confirmation SasPay en attente. '+(dep?'':'Montant réservé. ')+'Vérification automatique…'
  button.textContent='Vérification…'
  await new Promise(resolve=>setTimeout(resolve,ms))
@@ -448,7 +448,7 @@ if(k==='faces'){
  if(ticket!==id)return
  if(!fresh.requests.some(t=>t.ref===ref))throw Error('Missing entry')
  total=fresh.balance-fresh.held;showBalance()
- header('Opération confirmée','<p>'+label+' de '+fmt(amount)+' en crédits de test · n° '+result.id+'</p><p>Solde disponible · '+visibleSum(total)+' FCFA</p>'+btn('Voir le portefeuille','cash'),'cash')
+ header('Opération confirmée','<p>'+label+' de '+fmt(amount)+' FCFA · n° '+result.id+'</p><p>Solde disponible · '+visibleSum(total)+' FCFA</p>'+btn('Voir le portefeuille','cash'),'cash')
  }catch{if(ticket===id)$('noticeTx').textContent='Vérifie tes demandes dans le portefeuille avant de recommencer.'}
  }
  }else if(k==='history'){

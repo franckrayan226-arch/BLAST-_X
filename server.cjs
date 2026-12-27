@@ -6,7 +6,8 @@ const guard=require('./guard.cjs')
 const sas=require('./saspay.cjs')
 const alerts=require('./alerts.cjs')
 const hosted=!!process.env.VERCEL
-const paymentsClosed=!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(process.env.PUBLIC_ORIGIN||'')
+const lp=require('./live-pay.cjs'),real=lp.enabled()
+const paymentsClosed=!real&&!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(process.env.PUBLIC_ORIGIN||'')
 const origin=()=>process.env.PUBLIC_ORIGIN||(fs.existsSync('.origin')?fs.readFileSync('.origin','utf8').trim():'http://'+host)
 const secure=()=>origin().startsWith('https:')?'; Secure':''
 const settle=require('./settle.cjs')
@@ -204,10 +205,11 @@ if(route==='/revoke-others'&&user&&body){
 if(route==='/request'&&user&&body){
  if(paymentsClosed)return send({error:'Paiements temporairement indisponibles.'},503)
  const limit=require('./limits.cjs'),run=client.query.bind(client)
- const sandbox=sas.enabled(user.name)
+ const sandbox=!real&&sas.enabled(user.name)
+ if(real&&(body.provider!=='SasPay Live'||await one("select 1 from pg_constraint where conrelid='requests'::regclass and conname='pending_live_review'")))return send({error:'Paiements suspendus.'},503)
  if(sandbox!==(body.provider==='SasPay sandbox'))return send({error:'Mode de paiement indisponible.'},403)
  if(body.resume!==undefined&&body.resume!==true)return send({},400)
- if(!sandbox&&body.resume)return send({},400)
+ if(!real&&!sandbox&&body.resume)return send({},400)
  if(!body.resume){
  if(body.amount<1000)return send({error:body.kind==='Dépôt'?'Dépôt minimum de 1 000 FCFA.':'Retrait minimum de 1 000 FCFA.'})
  if(!['Dépôt','Retrait'].includes(body.kind)||!Number.isSafeInteger(body.amount)||body.amount<1||body.amount>50000||
@@ -245,6 +247,7 @@ if(route==='/request'&&user&&body){
  }
  }
 
+ if(real)return send(await lp.prepare(one,user.name,body))
  if(body.provider==='SasPay sandbox'){
  const name=user.name
  if(!sas.enabled(name))return send({},403)
@@ -382,8 +385,8 @@ let history=(await query('SELECT cycle,wire,stake,pay,balance,refunded,solo FROM
 let summary=(await one('SELECT count(*) games,coalesce(sum(pay-stake),0) net,coalesce(sum(stake),0) volume FROM rounds WHERE name=$1',user.name))
 let invited=(await one('SELECT count(*) n FROM invites WHERE inviter=$1',user.name)).n
 const referral=await one('SELECT count(*) entries,coalesce(sum(base_fee),0) fees FROM bx_referrals WHERE partner=$1',user.name)
-const pending=await query("SELECT ref,params,status FROM bx_sas_tests t WHERE name=$1 AND (status IN ('INIT','PENDING','MISMATCH') OR (status='SUCCESS' AND NOT EXISTS(SELECT 1 FROM requests r WHERE r.name=t.name AND r.ref=t.ref))) ORDER BY created DESC LIMIT 20",user.name)
-return send({factor:!!await one('SELECT 1 FROM bx_guard WHERE name=$1 AND active',user.name),paused:(await one('SELECT paused FROM bx_switch WHERE singleton'))?.paused!==false,pending,held:a.held,paymentsClosed:paymentsClosed,sasTest:sas.enabled(user.name),referral,requests:await query('SELECT r.*,t.params::jsonb->>2 network FROM requests r LEFT JOIN bx_sas_tests t USING(name,ref) WHERE r.name=$1 ORDER BY r.id DESC LIMIT 100',user.name),history,summary,invited,balance:a.balance,until:a.until})
+const pending=real?await query("select ref,json_build_array(kind,amount,network)::text params,status from bx_live_orders where name=$1 and status in ('NEW','SENDING','PENDING','REVIEW')",user.name):await query("SELECT ref,params,status FROM bx_sas_tests t WHERE name=$1 AND (status IN ('INIT','PENDING','MISMATCH') OR (status='SUCCESS' AND NOT EXISTS(SELECT 1 FROM requests r WHERE r.name=t.name AND r.ref=t.ref))) ORDER BY created DESC LIMIT 20",user.name)
+return send({factor:!!await one('SELECT 1 FROM bx_guard WHERE name=$1 AND active',user.name),paused:(await one('SELECT paused FROM bx_switch WHERE singleton'))?.paused!==false,pending,held:a.held,paymentsClosed,livePay:real,sasTest:!real&&sas.enabled(user.name),referral,requests:await query('SELECT r.*,t.params::jsonb->>2 network FROM requests r LEFT JOIN bx_sas_tests t USING(name,ref) WHERE r.name=$1 ORDER BY r.id DESC LIMIT 100',user.name),history,summary,invited,balance:a.balance,until:a.until})
 }
 if(!file)file=new Map([['/push.js','push.js'],['/game','game.html'],['/scene.js','scene.js'],['/plumes.png','plumes.png'],['/rounded.js','rounded.js'],['/cut.wav','cut.wav'],['/screens.js','screens.js'],['/screens.css','screens.css'],['/boom.wav','boom.wav'],['/three.module.min.js','three.module.min.js'],['/three.core.min.js','three.core.min.js']]).get(route)
 if(!file)return send({},404)
@@ -426,11 +429,17 @@ return async(req,res)=>{
  for(const event of events)await alerts.deliver(pool,event).catch(()=>console.warn('Push deferred'))
  return result
  }
+ if(req.url==='/reconcile'&&real&&req.method==='GET'&&process.env.CRON_SECRET&&req.headers.authorization==='Bearer '+process.env.CRON_SECRET){
+ const {rows}=await pool.query("select ref from bx_live_orders where status='PENDING' order by checked nulls first limit 5")
+ for(const r of rows)await lp.processOrder(pool,transaction,r.ref)
+ }
  if(req.url==='/reconcile')return await payments.sweep(req,send,pool,processPayment)
+ if(req.url==='/sas-webhook-live')return await lp.hook(req,send,pool,transaction)
  if(req.url==='/sas-webhook')return await payments.webhook(req,send,pool,processPayment)
  if(live&&(req.url==='/state'||req.url==='/choice'))return await live(req,res,send)
  let reply,out=[]
  await transaction(c=>services(c,out).handle(req,res,(obj,status)=>{reply=[obj,status]}))
+ if(reply?.[0]?.liveOrder)return send(await lp.processOrder(pool,transaction,reply[0].liveOrder))
  if(reply?.[0]?.processPayment)return send(await processPayment(reply[0].processPayment))
  if(out.length){
  const [delivery]=await Promise.all(out.map(event=>alerts.deliver(pool,event).catch(()=>'Interne')))
