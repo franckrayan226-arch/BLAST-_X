@@ -311,7 +311,7 @@ if(k==='faces'){
  if(k==='fail'||k==='ok'){if(selected>=0||previewing){page('prefs');return}panel.close();preview(k==='ok');return}
  if(k.startsWith('detail')){
  let r=records[+k.slice(6)];if(!r)return
- header('Détail de la partie','<div class="card"><small>'+date(24000*r.cycle+20000)+'</small><div class="sum">'+amountNet(r.pay-r.stake)+'</div>'+(r.solo?'Partie solo':r.refunded?'Manche remboursée':r.pay===r.stake?'Solde inchangé':r.pay>r.stake?'Désamorçage réussi':'Bouclier activé')+'</div><h3>Décompte</h3>'+stack(item('Fil choisi',names[r.wire])+item('Mise',fmt(r.stake))+item('Montant reçu',fmt(r.pay))+item('Solde après la partie',visibleSum(r.balance)+' F'))+'<p>Les montants incluent la restitution éventuelle de la mise.</p>','history');return
+ header('Détail de la partie','<div class="card"><small>'+date(24000*r.cycle+20000)+'</small><div class="sum">'+amountNet(r.pay-r.stake)+'</div>'+(r.solo?'Partie solo':r.pay===r.stake?'Solde inchangé':r.pay>r.stake?'Désamorçage réussi':'Bouclier activé')+'</div><h3>Décompte</h3>'+stack(item('Fil choisi',names[r.wire])+item('Mise',fmt(r.stake))+item('Montant reçu',fmt(r.pay))+item('Solde après la partie',visibleSum(r.balance)+' F'))+'<p>Les montants reçus incluent la mise.</p>','history');return
  }
  header('Chargement…','')
  let a
@@ -427,7 +427,7 @@ if(k==='faces'){
  }
  tabs.forEach((b,i)=>b.onclick=()=>filter(i));filter(0)
  }else if(k==='partners'){
- header('Parrainage','<div class="card"><small>MON CODE</small><div class="sum letter">'+name+'</div><button class="primary" id="copy">Copier mon lien</button></div><p id="copyStatus">Le lien préremplit ton code à l’inscription.</p>'+stack(item('Inscriptions avec ce code',a.invited)+item('Participations hors remboursements',a.referral.entries)+item('Frais de plateforme associés',fmt(a.referral.fees)))+'<h3>Confidentialité</h3><p>Aucune donnée individuelle des filleuls n’est affichée. Ces frais ne sont pas des gains du parrain. Taux non défini, aucune commission acquise ni payable.</p>','profile')
+ header('Parrainage','<div class="card"><small>MON CODE</small><div class="sum letter">'+name+'</div><button class="primary" id="copy">Copier mon lien</button></div><p id="copyStatus">Le lien préremplit ton code à l’inscription.</p>'+stack(item('Inscriptions avec ce code',a.invited)+item('Participations comptées',a.referral.entries)+item('Frais de plateforme associés',fmt(a.referral.fees)))+'<h3>Confidentialité</h3><p>Aucune donnée individuelle des filleuls n’est affichée. Ces frais ne sont pas des gains du parrain. Taux non défini, aucune commission acquise ni payable.</p>','profile')
  $('copy').onclick=async()=>{let url=location.origin+'/access?ref='+encodeURIComponent(name);try{await navigator.clipboard.writeText(url);$('copyStatus').textContent='Lien copié.'}catch{$('copyStatus').textContent=url}}
  }else if(k==='break'){
  header('Pause de jeu',a.until>Date.now()?'<p>Pause active jusqu’au '+date(a.until)+' (Ouagadougou).</p>':'<p>Cette pause empêche tout nouveau choix sur ton compte. Elle ne peut pas être écourtée.</p><form id="pauseForm"><label>DURÉE<select id="hours"><option value="1">1 heure</option><option value="24">24 heures</option><option value="168">7 jours</option></select></label><label style="display:flex;align-items:center;gap:10px"><input type="checkbox" style="width:auto" required>Je confirme la durée de ma pause.</label><button class="primary">Activer la pause</button></form><p id="pauseNotice"></p>','profile')
@@ -481,12 +481,12 @@ function showManual(k,step=0){
  ['Le chrono','Une manche en 24 secondes',box(4,22,84,'15 s',true)+line(95,41)+box(130,22,60,'5 s')+line(197,41)+box(232,22,64,'4 s')+'<text x="46" y="85">Choix</text><text x="160" y="85">Calcul</text><text x="264" y="85">Résultat</text>',
  'Le même chrono tourne pour tous. Si tu arrives en cours de manche, il te reste le temps indiqué sur la bombe. À zéro, les choix sont verrouillés.',
  'Le calcul dure 5 secondes, puis le résultat apparaît pendant 4 secondes. Si les choix sont fermés, attends la prochaine manche. Tu retrouves tes résultats dans Historique.'],
- ['À plusieurs','Comment se partage le pot ?',box(4,37,98,'10 000 F')+line(112,56)+box(151,9,145,'8 000 F · joueurs',true)+box(151,64,145,'2 000 F · frais'),
- 'Si une mise dépasse la moitié du pot, tout le monde est remboursé sans frais. Sinon, <b>80 % du total</b> revient aux joueurs et 20 % à la plateforme. Ce pourcentage concerne le groupe.',
- 'Les mises sont placées dans un ordre aléatoire sur un cercle. Une moitié tirée au hasard par pas de 250 crédits rapporte ×1,5, l’autre ×0,1. Une mise à cheval sur les deux reçoit un mélange proportionnel. Par exemple, 500 × 1,5 + 500 × 0,1 = 800 reçus pour 1 000 misés, soit 200 perdus.'],
- ['En solo','Deux résultats possibles',box(4,37,96,'1 000 F')+line(109,56)+box(148,9,148,'1 500 F · +500',true)+box(148,64,148,'100 F · −900'),
- 'Si la réserve couvre la moitié de ta mise, tu as <b>une chance sur deux</b> de recevoir ×1,5 et une sur deux de recevoir ×0,1. Sinon, ta mise est restituée.',
- 'Les montants reçus incluent la mise. Tu peux perdre jusqu’à 90 % de celle-ci. La réserve est alimentée par les commissions et les résultats du solo. Pour faire une pause, va dans Compte → Pause de jeu.']
+ ['À plusieurs','Gagne jusqu’à ×3 ta mise',box(4,37,98,'1 000 F')+line(112,56)+box(151,37,145,'Jusqu’à 3 000 F',true),
+ 'Avec plusieurs joueurs, tu peux gagner <b>jusqu’à ×3 ta mise</b>.',
+ 'Le montant reçu dépend de la manche. Tu retrouves chaque résultat dans Historique.'],
+ ['En solo','Gagne jusqu’à ×1,5 ta mise',box(4,37,96,'1 000 F')+line(109,56)+box(148,37,148,'Jusqu’à 1 500 F',true),
+ 'Quand tu joues seul, tu peux gagner <b>jusqu’à ×1,5 ta mise</b>.',
+ 'Le montant reçu dépend de la manche. Pour faire une pause, va dans Compte → Pause de jeu.']
  ]
  const [label,title,graphic,copy,note]=steps[step]
  header('Comment ça marche ?',`<section class="bxManual"><div class="bxSteps">${steps.map((s,i)=>`<button aria-label="Étape ${i+1} · ${s[0]}" aria-current="${i===step?'step':'false'}">${i+1}</button>`).join('')}</div><article aria-live="polite"><strong>${label} · ${step+1}/5</strong><h3 tabindex="-1">${title}</h3><svg aria-hidden="true" viewBox="0 0 300 112">${graphic}</svg><p>${copy}</p><p>${note}</p></article><div class="bxActions">${step?'<button>Précédent</button>':''}<button>${step===4?'Terminer':'Suivant →'}</button></div></section>`,k==='rules'?'game':'profile')

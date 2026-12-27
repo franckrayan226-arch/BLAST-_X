@@ -22,7 +22,7 @@ async function send(u,kind){
  const req=http.request({agent:burst===true||burst==='late'?u.agent:undefined,hostname:'127.0.0.1',port:4507,path:choice?'/choice':'/state',method:choice?'POST':'GET',headers:{cookie:'bx4='+u.token,origin,'content-type':'application/json'}},r=>{
  let s='';r.on('data',d=>s+=d);r.on('end',()=>{try{if(r.statusCode!==200)throw Error('HTTP '+r.statusCode);resolve(JSON.parse(s))}catch(e){reject(e)}})})
  req.on('error',reject);req.setTimeout(45000,()=>req.destroy(Error('timeout')))
- req.end(choice?JSON.stringify({model:'pool-v3',cycle,wire:u.wire,stake:u.stake}):undefined)
+ req.end(choice?JSON.stringify({model:'pool-v4',cycle,wire:u.wire,stake:u.stake}):undefined)
  })
  if(data.error){if(data.error==='Sélection terminée')closed++;else throw Error(data.error)}
  else if(choice){if(data.stake!==u.stake||data.wire!==u.wire)throw Error('choice mismatch');accepted++;u.ok=true}
@@ -57,7 +57,7 @@ try{await new Promise(r=>server.stdout.once('data',r))
 for(const n of [10,100,1000])await run(n)
 await run(1000,true)
 await run(1000,'late')
-if(logs.some(r=>r.bad||r.recorded!==r.accepted||r.paid+r.net!==r.stakes||r.accepted>1&&r.net!==r.stakes/5||r.burst!=='late'&&r.accepted!==r.n))throw Error('Check run results')
+if(logs.some(r=>r.bad||r.recorded!==r.accepted||r.paid+r.net!==r.stakes||r.accepted>1&&r.net!==r.stakes*3/20||r.burst!=='late'&&r.accepted!==r.n))throw Error('Check run results')
 
 }finally{server.kill();await db.end()}
 })().catch(e=>{console.error(e.message);process.exit(1)})

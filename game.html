@@ -162,7 +162,7 @@ if(pausedUntil>Date.now()||previewing||sending||locked||!running()||board.classN
 if(!muted)enable(true)
 if(+bet.value>total){msg.textContent='Solde insuffisant';return}
 sending=true
-try{let a=await api('/choice',{model:'pool-v3',wire:selected===i?-1:i,stake:+bet.value,cycle});apply(a);tone(580,.09);tone(930,.07,.045);if(a.error)msg.textContent=a.error}
+try{let a=await api('/choice',{model:'pool-v4',wire:selected===i?-1:i,stake:+bet.value,cycle});apply(a);tone(580,.09);tone(930,.07,.045);if(a.error)msg.textContent=a.error}
 catch{location.reload()}finally{sending=false}}
 function render(){scene?.select(selected);showfx.disabled=selected>=0||previewing;
 document.body.className=selected<0?'':'chosen'
@@ -222,7 +222,7 @@ if(cycle!==a.cycle){
 if(!settled&&selected>=0&&a.previous?.cycle===cycle){
  const note=document.createElement('div')
  note.setAttribute('role','status')
- note.textContent='Manche pr�c�dente � '+fmt(a.previous.pay)+' re�us pour '+fmt(a.previous.stake)+' engag�s'
+ note.textContent='Manche pr�c�dente � '+fmt(a.previous.pay)+' re�us pour '+fmt(a.previous.stake)+' engag�s'
  note.style.cssText='position:fixed;z-index:9999;top:calc(12px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:12px 16px;width:max-content;max-width:88vw;pointer-events:none;background:#101722f2;color:white;border:1px solid #ffffff40;border-radius:18px;font-size:13px;text-align:center'
  document.body.append(note);setTimeout(()=>note.remove(),4500)
 }
@@ -236,7 +236,7 @@ if(changed)window.dispatchEvent(new Event('ledgerchange'))
 if(selected!==a.wire||a.wire>=0&&a.stake!==+bet.value){selected=a.wire;if(selected>=0)amount(a.stake);render()}
 if(a.pay>=0&&!settled){
 settled=true;let p=a.pay,m=a.stake,ok=p>m
-if(p===m){msg.textContent='Mise restituée';$('status').textContent=fmt(p)+' · Solde inchangé';return}
+if(p===m){msg.textContent='Partie terminée';$('status').textContent=fmt(p)+' reçus pour '+fmt(m)+' engagés';return}
 msg.textContent=(ok?'Désamorcée · +':'Bouclier · −')+fmt(Math.abs(p-m));$('status').textContent=fmt(p)+' reçus pour '+fmt(m)+' engagés'
 board.classList.add(ok?'safe':'burn');document.body.className=ok?'win':'loss'
 if(!ok)scene?.explode()

@@ -18,11 +18,14 @@ async function tx(fn){
  const counts=await Promise.all(Array.from({length:8},()=>tx(c=>settle(c,Date.now(),cycle))))
  assert.deepEqual(counts.filter(Boolean),[stakes.length])
  const [row]=await tx(async c=>(await c.query('select p.*,count(*) n,sum(r.pay) actual,bool_and(u.balance=50000-r.stake+r.pay and r.balance=u.balance) ok from bx_admin_cycles p join rounds r using(cycle) join users u using(name,cycle) where p.cycle=$1 group by p.cycle,p.players,p.stakes,p.paid,p.fee,p.refunded,p.solo,p.after_amount,p.reserve_change',[cycle])).rows)
- assert(row.ok&&+row.n===stakes.length&&row.actual===row.paid&&row.refunded===(i<3))
+ assert(row.ok&&+row.n===stakes.length&&row.actual===row.paid&&!row.refunded)
  const fees=await tx(async c=>(await c.query('select base_fee from bx_referrals where cycle=$1',[cycle])).rows)
- assert.deepEqual(fees,i<3||i===5?[]:[{base_fee:stakes[0]/5}])
- if(i===5)assert(row.solo&&[5000,75000].includes(+row.paid)&&row.after_amount===Math.min(25000,75000-row.paid))
+ assert.deepEqual(fees,stakes.length===1?[]:[{base_fee:stakes[0]*3/20}])
+ if(stakes.length===1){
+  const s=stakes[0],before=row.after_amount-row.reserve_change,paid=+row.paid
+  assert(row.solo&&(paid===s/5||paid===s+Math.min(s/2,before)))
+  assert.equal(row.after_amount,Math.min(25000,before+s-paid))
+ }else assert.ok(!row.solo&&Number(row.fee)===stakes.reduce((a,b)=>a+b,0)*3/20)
  console.log(row.players,row.fee,row.refunded)
  }
 })().finally(async()=>{await db.query('DROP SCHEMA '+schema+' CASCADE');await db.end()})
-
