@@ -33,8 +33,13 @@
 #homeFolio .transfers{position:absolute;display:flex;gap:1cqw;right:2.4%;top:40px;width:39%;height:78px}
 #homeFolio .transfers:before{content:"";position:absolute;left:-2cqw;top:5px;bottom:4px;width:1px;background:linear-gradient(transparent,#ceeaff4d,transparent)}
 #homeFolio .transfers button{position:relative;flex:1;flex-direction:column;gap:6px;min-width:0;font:600 11.5px Manrope,system-ui;transition:transform .22s}
-#homeFolio .transfers button svg{display:block;box-sizing:border-box;width:32px;height:32px;padding:0;background:none;border:0;box-shadow:none;color:#d2dfee;filter:drop-shadow(0 2px 4px #07192742)}
-#homeFolio .transfers button:first-child svg{color:#97ece5}
+#homeFolio .transfers button svg{display:block;box-sizing:border-box;width:36px;height:36px;padding:0;background:none;border:0;box-shadow:none;filter:drop-shadow(0 3px 4px #06132855)}
+#homeFolio .transfers button{gap:4px}
+@media(prefers-reduced-motion:no-preference){
+#homeFolio .transfers button svg g{transform-origin:20px 20px;transform:rotate(12deg);transition:transform .32s cubic-bezier(.2,.85,.24,1.6)}
+#homeFolio .transfers button:first-child svg g{transform:rotate(-12deg)}
+#homeFolio .transfers button:active svg g,#homeFolio .transfers button:first-child:active svg g{transform:rotate(0deg)}
+}
 #homeFolio #gameEye svg{width:20px;height:20px;color:#c6def0;opacity:.84}
 #homeFolio button:active{transform:scale(.94)}
 @media(prefers-reduced-motion:reduce){#homeFolio .rime * ,#homeFolio .rime:before{animation:none}}

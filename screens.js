@@ -61,14 +61,23 @@ function bindEye(b){
 bindEye(eyeButton)
 document.querySelectorAll('#homeFolio .transfers button').forEach(button=>{
  const deposit=button.dataset.page==='deposit'
- const sign=deposit?'M19 21h6m-3-3v6':'M19 21h6'
- button.insertAdjacentHTML('afterbegin',`<svg aria-hidden="true" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
- <rect x="4" y="5" width="20" height="13" rx="3.4" transform="rotate(-12 14 11.5)" fill="currentColor" opacity=".27"/>
- <rect x="2" y="9" width="22" height="14" rx="3.5" fill="#1c3953"/>
- <circle cx="13" cy="16" r="3" fill="currentColor" fill-opacity=".15"/>
- <path d="M5.5 16h.7M19.8 16h.7" opacity=".75"/>
- <circle cx="22" cy="21" r="6.2" stroke="#142c44" stroke-width="1.6" fill="currentColor"/>
- <path d="${sign}" stroke="#10273c" stroke-width="1.65"/></svg>`)
+ const id=deposit?'iceIn':'iceOut'
+ const [light,mid,deep]=deposit?['#d9ffff','#5adbea','#1681ae']:['#fff4dc','#ffbb82','#df693e']
+ button.insertAdjacentHTML('afterbegin',`<svg aria-hidden="true" viewBox="0 0 40 40" fill="none">
+ <defs>
+ <linearGradient id="${id}Body" x1="0" y1="0" x2=".86" y2="1">
+ <stop stop-color="${light}"/><stop offset=".43" stop-color="${mid}"/><stop offset="1" stop-color="${deep}"/></linearGradient>
+ <linearGradient id="${id}Edge" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="white"/><stop offset=".6" stop-color="${light}" stop-opacity=".22"/><stop offset="1" stop-color="${light}"/></linearGradient>
+ </defs>
+ <g transform="rotate(${deposit?-12:12} 20 20)">
+ <rect x="5" y="6.5" width="30" height="30" rx="10" fill="${deep}" stroke="${mid}" stroke-width=".65"/>
+ <rect x="5" y="4" width="30" height="30" rx="10" fill="url(#${id}Body)" stroke="url(#${id}Edge)" stroke-width="1.1"/>
+ <path d="M6 17Q6 5 16 5H24Q30 5 32 9Q14 10 6 24Z" fill="white" opacity=".24"/>
+ <path d="M9 10Q11 6 17 6H21" stroke="white" stroke-opacity=".85" stroke-linecap="round"/>
+ <path d="M23 32Q32 32 33 24" stroke="${light}" stroke-opacity=".65" stroke-linecap="round"/>
+ </g>
+ <path class="iceSign" d="M13.5 19.5h13${deposit?'M20 13v13':''}" stroke="#102941" stroke-width="3.1" stroke-linecap="round"/>
+ </svg>`)
 })
 let currentView='',ticket=0,records
 const link=(k,n,g=k)=>'<button class="item" data-page="'+k+'">'+lineIcon(g)+'<span>'+n+'</span>'+icon('next')+'</button>'
