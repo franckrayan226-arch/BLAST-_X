@@ -78,9 +78,13 @@ async function hook(req,send,db,tx){
  // Registration probes cannot authenticate with a secret issued only after creation.
  // Never enter reconciliation on this path, even if the payload contains payment fields.
  if(!secret){
- if(!raw.length)return send({ok:true})
- try{if(JSON.parse(raw.toString())?.event==='webhook.test')return send({ok:true})}catch{}
- return send({},503)
+ // Installation only. Acknowledge reachability without trusting any input.
+ // Request redelivery for recognizable financial events.
+ let probe
+ try{probe=JSON.parse(raw.toString())}catch{}
+ const financial=[probe?.event,probe?.type,probe?.event_type].some(v=>typeof v==='string'&&/^(transaction|settlement|payout|payment)[._]/i.test(v))
+ if(financial||process.env.BX_LIVE_APPROVED==='yes')return send({},503)
+ return send({ok:true,success:true})
  }
  if(secret===process.env.SASPAY_WEBHOOK_SECRET)return send({},503)
  if(!valid(raw,req.headers,secret))return send({},401)
