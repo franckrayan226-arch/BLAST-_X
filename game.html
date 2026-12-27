@@ -50,7 +50,7 @@
 <script>
 const $=s=>document.getElementById(s),fmt=n=>n.toLocaleString('fr-FR').replaceAll('\u202f','\u2006')+' F',ac=new AudioContext(),g=ac.createGain(),ctx=fx.getContext('2d')
 g.connect(ac.destination);g.gain.value=0
-let active=false,boom,selected=-1,id=1,total=50000,start=null,last=31,settled=false,anim
+let active=false,boom,selected=-1,id=1,total=0,start=null,last=31,settled=false,anim
 function enable(v){ac.resume();if(!v)silenceTimer();active=v;g.gain.value=v?.38:0;wave.setAttribute('d',v?'M16 8Q20 12 16 16M19 5Q25 12 19 19':'M16 9L22 15M22 9L16 15');sound.setAttribute('aria-label',v?'Couper le son':'Activer le son')}
 sound.onclick=()=>{enable(!active);if(active)tone(850)}
 function timerPulse(sec,rate){

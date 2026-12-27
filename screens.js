@@ -392,6 +392,7 @@ if(k==='faces'){
  bindEye($('privacy'))
  }else if(k==='deposit'||k==='withdraw'){
  const dep=k==='deposit',label=dep?'Dépôt':'Retrait'
+ if(a.paymentsClosed){header(label,'<p>Les dépôts et retraits sont temporairement indisponibles.</p>','cash');return}
  if(!dep&&(a.paused||!a.factor)){
  header('Retrait',a.paused?'<p>Les retraits sont temporairement suspendus.</p>':'<p>Active la double vérification pour protéger tes retraits.</p>'+btn('Sécurité du compte','security'),'cash');return
  }

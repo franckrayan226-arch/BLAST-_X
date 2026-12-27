@@ -1,4 +1,4 @@
-CREATE TABLE IF NOT EXISTS users(name text PRIMARY KEY,salt text NOT NULL,hash bytea NOT NULL,balance bigint DEFAULT 50000 CHECK(balance>=0),cycle integer DEFAULT 0,wire integer DEFAULT -1,stake integer DEFAULT 0,pay integer DEFAULT -1);
+CREATE TABLE IF NOT EXISTS users(name text PRIMARY KEY,salt text NOT NULL,hash bytea NOT NULL,balance bigint DEFAULT 0 CHECK(balance>=0),cycle integer DEFAULT 0,wire integer DEFAULT -1,stake integer DEFAULT 0,pay integer DEFAULT -1);
 CREATE UNIQUE INDEX IF NOT EXISTS nickname ON users(lower(name));
 CREATE TABLE IF NOT EXISTS sessions(token text PRIMARY KEY,name text REFERENCES users,expiry bigint);
 CREATE TABLE IF NOT EXISTS rounds(name text REFERENCES users,cycle integer,wire integer CHECK(wire between 0 and 4),stake integer CHECK(stake between 500 and 50000 AND stake%500=0),pay integer,balance bigint,PRIMARY KEY(name,cycle));

@@ -6,6 +6,7 @@ const guard=require('./guard.cjs')
 const sas=require('./saspay.cjs')
 const alerts=require('./alerts.cjs')
 const hosted=!!process.env.VERCEL
+const paymentsClosed=!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(process.env.PUBLIC_ORIGIN||'')
 const origin=()=>process.env.PUBLIC_ORIGIN||(fs.existsSync('.origin')?fs.readFileSync('.origin','utf8').trim():'http://'+host)
 const secure=()=>origin().startsWith('https:')?'; Secure':''
 const settle=require('./settle.cjs')
@@ -201,6 +202,7 @@ if(route==='/revoke-others'&&user&&body){
  return send({removed:removed.length})
 }
 if(route==='/request'&&user&&body){
+ if(paymentsClosed)return send({error:'Paiements temporairement indisponibles.'},503)
  const limit=require('./limits.cjs'),run=client.query.bind(client)
  const sandbox=sas.enabled(user.name)
  if(sandbox!==(body.provider==='SasPay sandbox'))return send({error:'Mode de paiement indisponible.'},403)
@@ -381,7 +383,7 @@ let summary=(await one('SELECT count(*) games,coalesce(sum(pay-stake),0) net,coa
 let invited=(await one('SELECT count(*) n FROM invites WHERE inviter=$1',user.name)).n
 const referral=await one('SELECT count(*) entries,coalesce(sum(base_fee),0) fees FROM bx_referrals WHERE partner=$1',user.name)
 const pending=await query("SELECT ref,params,status FROM bx_sas_tests t WHERE name=$1 AND (status IN ('INIT','PENDING','MISMATCH') OR (status='SUCCESS' AND NOT EXISTS(SELECT 1 FROM requests r WHERE r.name=t.name AND r.ref=t.ref))) ORDER BY created DESC LIMIT 20",user.name)
-return send({factor:!!await one('SELECT 1 FROM bx_guard WHERE name=$1 AND active',user.name),paused:(await one('SELECT paused FROM bx_switch WHERE singleton'))?.paused!==false,pending,held:a.held,sasTest:sas.enabled(user.name),referral,requests:await query('SELECT r.*,t.params::jsonb->>2 network FROM requests r LEFT JOIN bx_sas_tests t USING(name,ref) WHERE r.name=$1 ORDER BY r.id DESC LIMIT 100',user.name),history,summary,invited,balance:a.balance,until:a.until})
+return send({factor:!!await one('SELECT 1 FROM bx_guard WHERE name=$1 AND active',user.name),paused:(await one('SELECT paused FROM bx_switch WHERE singleton'))?.paused!==false,pending,held:a.held,paymentsClosed:paymentsClosed,sasTest:sas.enabled(user.name),referral,requests:await query('SELECT r.*,t.params::jsonb->>2 network FROM requests r LEFT JOIN bx_sas_tests t USING(name,ref) WHERE r.name=$1 ORDER BY r.id DESC LIMIT 100',user.name),history,summary,invited,balance:a.balance,until:a.until})
 }
 if(!file)file=new Map([['/push.js','push.js'],['/game','game.html'],['/scene.js','scene.js'],['/plumes.png','plumes.png'],['/rounded.js','rounded.js'],['/cut.wav','cut.wav'],['/screens.js','screens.js'],['/screens.css','screens.css'],['/boom.wav','boom.wav'],['/three.module.min.js','three.module.min.js'],['/three.core.min.js','three.core.min.js']]).get(route)
 if(!file)return send({},404)
