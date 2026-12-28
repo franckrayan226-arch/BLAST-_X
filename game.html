@@ -39,13 +39,34 @@
 }
 #homeFolio button:active{transform:scale(.94)}
 @media(prefers-reduced-motion:reduce){#homeFolio .rime * ,#homeFolio .rime:before{animation:none}}
+body main .arena #pulseRail{position:absolute;right:1%;top:44px;width:clamp(54px,16vw,68px);height:auto;aspect-ratio:70/82;z-index:3;pointer-events:none;background:none;box-shadow:none;overflow:visible;color:#a0efff}
+#pulseRail .iceMeter{display:block;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 4px 7px #02142a66)}
+#pulseRail .iceTime{fill:#fff;font:700 17px Manrope,system-ui;font-variant-numeric:tabular-nums;text-anchor:middle}
+#pulseRail .iceArc{transition:stroke-dashoffset 80ms linear}
+#pulseRail.quiet .iceArc{transition:none}
+#pulseRail.urgent{color:#ffb47c}
+#pulseRail .satellite{transform-origin:12px 61px;animation:iceOrbit 3.6s ease-in-out infinite alternate}
+#pulseRail .satellite:last-child{animation-delay:-2s;animation-duration:2.7s}
+#pulseRail.still .satellite{animation:none}
+@keyframes iceOrbit{to{transform:translate(1px,4px)}}
+@media(max-height:730px){body main .arena #pulseRail{top:34px;width:50px}}
+@media(prefers-reduced-motion:reduce){#pulseRail .satellite{animation:none}#pulseRail .iceArc{transition:none}}
 </style><div id="homeFolio"><div class="rime" aria-hidden="true"><i style="left:0%;animation-duration:6s;animation-delay:-0.0s"></i><i style="left:43%;animation-duration:7s;animation-delay:-1.4s"></i><i style="left:86%;animation-duration:8s;animation-delay:-2.7s"></i><i style="left:29%;animation-duration:9s;animation-delay:-4.1s"></i><i style="left:72%;animation-duration:10s;animation-delay:-5.5s"></i><i style="left:15%;animation-duration:11s;animation-delay:-6.9s"></i><i style="left:58%;animation-duration:6s;animation-delay:-1.2s"></i><i style="left:1%;animation-duration:7s;animation-delay:-2.6s"></i><i style="left:44%;animation-duration:8s;animation-delay:-4.0s"></i><i style="left:87%;animation-duration:9s;animation-delay:-5.3s"></i><i style="left:30%;animation-duration:10s;animation-delay:-6.7s"></i><i style="left:73%;animation-duration:11s;animation-delay:-1.1s"></i><i style="left:16%;animation-duration:6s;animation-delay:-2.4s"></i><i style="left:59%;animation-duration:7s;animation-delay:-3.8s"></i><i style="left:2%;animation-duration:8s;animation-delay:-5.2s"></i><i style="left:45%;animation-duration:9s;animation-delay:-6.6s"></i><i style="left:88%;animation-duration:10s;animation-delay:-0.9s"></i><i style="left:31%;animation-duration:11s;animation-delay:-2.3s"></i></div><div>
 <button id=account aria-label="Mon compte"><span id=avatar></span><span class="who"><span id=pseudo></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg></span></button>
 <button id=wallet aria-label="Solde et portefeuille"><span><span id=balance>—</span> <em>FCFA</em></span></button>
 </div>
 <div class=transfers><button data-page=deposit aria-label="Dépôt" title="Dépôt">Dépôt</button><button data-page=withdraw>Retrait</button></div>
-</div><div class=arena><div class=heading><span>Désamorçage</span><div id="pulseRail" role="progressbar" aria-label="Temps de choix restant en secondes" aria-valuemin="0" aria-valuemax="15"><i></i></div><span id="phase" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><span id="phaseName"></span></span></div>
-<div class=board><figure id=bomb><output id=clock>00:15</output></figure><div id=cables></div><canvas id=fx width=800 height=648></canvas></div>
+</div><div class=arena><div class=heading><span>Désamorçage</span><span id="phase" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><span id="phaseName"></span></span></div>
+<div id="pulseRail" role="progressbar" aria-label="Temps de choix restant en secondes" aria-valuemin="0" aria-valuemax="15"><svg class="iceMeter" viewBox="0 0 70 82" aria-hidden="true">
+ <defs><linearGradient id="iceDial" x2=".35" y2="1"><stop stop-color="#527996"/><stop offset=".44" stop-color="#183a58"/><stop offset="1" stop-color="#0a2039"/></linearGradient></defs>
+ <path fill="url(#iceDial)" stroke="#ccf5ff77" d="M13 28a27 27 0 1 1 48 17Q54 54 61 60a12 12 0 1 1-20 11Q42 56 30 54A27 27 0 0 1 13 28Z"/>
+ <circle cx="40" cy="28" r="22.5" stroke="#ceeaff35" stroke-width="3" fill="#091e3577"/>
+ <circle class="iceArc" cx="40" cy="28" r="22.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" pathLength="100" stroke-dasharray="100" transform="rotate(-90 40 28)"/>
+ <text class="iceTime" x="40" y="34">15</text>
+ <g class="satellite"><circle cx="13" cy="59" r="10" fill="url(#iceDial)" stroke="#cbfaff70"/><path stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="M13 54v10m-4.33-7.5 8.66 5m-8.66 0 8.66-5"/></g>
+ <text x="53" y="73" text-anchor="middle" fill="#d5efff" font-size="10">s</text>
+ <circle class="satellite" cx="30" cy="70" r="3" fill="currentColor"/>
+ </svg></div><div class=board><figure id=bomb><output id=clock>00:15</output></figure><div id=cables></div><canvas id=fx width=800 height=648></canvas></div>
 <h3 id=msg aria-live=polite></h3><p id=status></p></div><article><div class=stake><div class=row><label for=bet>Mise <small>FCFA</small></label><button id=minus aria-label="Diminuer">−</button><select id=bet></select><button id=plus aria-label="Augmenter">+</button></div><nav id=presets></nav><div class=limits><span>Min. 500 F</span><span>Max. 50 000 F</span></div></div></article>
 <footer><button onclick="page('rules')" >Règles du jeu</button>·<button id="showfx" onclick="page('sound')" >Sons et effets</button></footer><div id=dock></div></main><dialog id=panel></dialog>
 <dialog id=profile><h2 id=heading></h2><p><a id=pub>Voir mon profil public ↗</a></p><p>Le profil affiche uniquement tes initiales et ton nom de jeu.</p><button id=logout>Déconnexion</button><button onclick="profile.close()">Fermer</button></dialog>
@@ -316,10 +337,13 @@ if(phaseName.textContent!==nextLabel){
 const remaining=closed?0:s
 if(pulseRail.dataset.left!==String(remaining)){
  pulseRail.dataset.left=remaining
+ pulseRail.querySelector('.iceTime').textContent=remaining
+ pulseRail.classList.toggle('urgent',remaining>0&&remaining<=5)
  pulseRail.setAttribute('aria-valuenow',remaining)
 }
 const fraction=closed?0:Math.min(1,(15-t)/15)
-pulseRail.firstElementChild.style.width=(100*(reduceFX?remaining/15:fraction))+'%'
+pulseRail.querySelector('.iceArc').style.strokeDashoffset=100*(1-(reduceFX?remaining/15:fraction))
+pulseRail.classList.toggle('still',reduceFX||closed)
 pulseRail.classList.toggle('quiet',reduceFX||fraction===0||fraction>.98)
 if(previewing)return
 if(s!==last){last=s;clock.classList.toggle('hot',s<=4&&s>0);segmentClock('00:'+String(s).padStart(2,'0'))
